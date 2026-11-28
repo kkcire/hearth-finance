@@ -5,15 +5,16 @@ namespace Hearth.Domain.Entities;
 
 /// <summary>
 /// A monthly recurring income (salary, retainer, rental income), active from a start month until
-/// an optional end month. Keeps an effective-dated baseline amount history and monthly receipt
-/// confirmations whose actual amount may differ from the expected baseline (bonuses/deductions).
+/// an optional end month. Keeps an effective-dated baseline amount history (<see cref="AmountChange"/>)
+/// and monthly receipt confirmations (<see cref="FixedIncomeReceipt"/>) whose actual amount may differ
+/// from the expected baseline (bonuses/deductions).
 /// </summary>
 public sealed class FixedIncome
 {
     public const int MinExpectedDay = 1;
     public const int MaxExpectedDay = 31;
 
-    private readonly List<FixedIncomeAmountChange> _amountHistory;
+    private readonly List<AmountChange> _amountHistory;
     private readonly List<FixedIncomeReceipt> _receipts = [];
 
     private FixedIncome()
@@ -40,7 +41,7 @@ public sealed class FixedIncome
         ExpectedDayOfMonth = expectedDayOfMonth;
         Description = description;
         ConditionId = conditionId;
-        _amountHistory = [new FixedIncomeAmountChange(startMonth, amount)];
+        _amountHistory = [new AmountChange(startMonth, amount)];
     }
 
     public Guid Id { get; }
@@ -69,8 +70,8 @@ public sealed class FixedIncome
     public YearMonth? EndMonth { get; private set; }
 
     /// <summary>Baseline amounts ordered by effective month. The first entry always starts at <see cref="StartMonth"/>.</summary>
-    public IReadOnlyCollection<FixedIncomeAmountChange> AmountHistory =>
-        _amountHistory.OrderBy(change => change.EffectiveFrom).ToList().AsReadOnly();
+    public IReadOnlyList<AmountChange> AmountHistory =>
+        MonthlyAmountSchedule.OrderHistory(_amountHistory);
 
     /// <summary>Confirmed monthly receipts ordered by competence month (at most one per month).</summary>
     public IReadOnlyCollection<FixedIncomeReceipt> Receipts =>
@@ -141,27 +142,9 @@ public sealed class FixedIncome
 
     /// <summary>Returns the expected baseline amount for an active month.</summary>
     /// <exception cref="DomainException">The fixed income is not active in <paramref name="month"/>.</exception>
-    public Money GetExpectedAmountFor(YearMonth month)
-    {
-        if (!IsActiveIn(month))
-        {
-            throw new DomainException("The fixed income is not active in this month.");
-        }
-
-        FixedIncomeAmountChange? latest = null;
-        foreach (var change in _amountHistory)
-        {
-            if (change.EffectiveFrom <= month
-                && (latest is null || change.EffectiveFrom > latest.EffectiveFrom))
-            {
-                latest = change;
-            }
-        }
-
-        return latest is not null
-            ? latest.Amount
-            : throw new InvalidOperationException("The amount history does not cover the start month.");
-    }
+    public Money GetExpectedAmountFor(YearMonth month) =>
+        MonthlyAmountSchedule.AmountIn(StartMonth, EndMonth, _amountHistory, month)
+        ?? throw new DomainException("The fixed income is not active in this month.");
 
     /// <summary>Returns the confirmed receipt for <paramref name="month"/>, or null if not yet received.</summary>
     public FixedIncomeReceipt? GetReceiptFor(YearMonth month)
@@ -210,13 +193,12 @@ public sealed class FixedIncome
             throw new DomainException("The fixed income has already ended before the effective month.");
         }
 
-        _amountHistory.RemoveAll(change => change.EffectiveFrom >= effectiveFrom);
-        _amountHistory.Add(new FixedIncomeAmountChange(effectiveFrom, newAmount));
+        MonthlyAmountSchedule.ApplyAmountChange(_amountHistory, effectiveFrom, newAmount);
     }
 
     /// <summary>
-    /// Sets the last active month (inclusive). Rejects stopping before any month that already has
-    /// a confirmed receipt.
+    /// Sets the last active month (inclusive). Rejects stopping before <see cref="StartMonth"/>
+    /// or before any month that already has a confirmed receipt.
     /// </summary>
     public void StopAt(YearMonth endMonth)
     {
@@ -224,8 +206,7 @@ public sealed class FixedIncome
 
         if (endMonth < StartMonth)
         {
-            throw new ArgumentOutOfRangeException(
-                nameof(endMonth), endMonth, "The end month cannot be before the start month.");
+            throw new DomainException("The end month cannot be before the start month.");
         }
 
         if (_receipts.Any(receipt => receipt.Month > endMonth))

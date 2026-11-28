@@ -657,6 +657,55 @@ public sealed class MonthlyDashboardCalculatorTests
         Assert.Equal(Money.FromDecimal(10800m), next.ProjectedEndingBalance);
     }
 
+    [Fact]
+    public void Calculate_FixedIncomes_RespectsThirdPartyConditionAndEarlyNextMonthReceiptWithoutDoubleCounting()
+    {
+        var today = new DateOnly(2026, 11, 20);
+        var account = CreateAccount(initialBalance: 1000m, initialDate: new DateOnly(2026, 10, 1));
+        var paiId = Guid.NewGuid();
+
+        // Own recurring salary 3000/mo, confirmed early for Dec on Nov 19!
+        var ownSalary = FixedIncome.Create(
+            Guid.NewGuid(), account, YearMonth.Of(2026, 11), null, 5, Money.FromDecimal(3000m), "Salário", SystemPurchaseConditions.OwnId);
+        ownSalary.ConfirmReceipt(account, YearMonth.Of(2026, 11), new DateOnly(2026, 11, 5), Money.FromDecimal(3000m), today);
+        ownSalary.ConfirmReceipt(account, YearMonth.Of(2026, 12), new DateOnly(2026, 11, 19), Money.FromDecimal(3100m), today);
+
+        // Third-party recurring reimbursement 500/mo (Pai)
+        var paiFixed = FixedIncome.Create(
+            Guid.NewGuid(), account, YearMonth.Of(2026, 11), null, 10, Money.FromDecimal(500m), "Repasse Pai", paiId);
+        paiFixed.ConfirmReceipt(account, YearMonth.Of(2026, 11), new DateOnly(2026, 11, 10), Money.FromDecimal(500m), today);
+
+        // Expense 1500 in Nov
+        var expense = DirectExpense.Create(
+            Guid.NewGuid(), account, new DateOnly(2026, 11, 12), Money.FromDecimal(1500m), "Contas", SystemCategories.ServicesId);
+
+        // Under "Todas":
+        // Cash(Nov 20) = 1000 + 3000 (Nov salary) + 3100 (early Dec salary) + 500 (Nov Pai) - 1500 = 6100
+        // Nov flow: MonthlyIncome = 3500, OwnMonthlyIncome = 3000, Expenses = 1500, Result = 2000 -> SavingsRate = (2000/3000)*100 = 66.7%
+        // Dec estimate: EstimatedIncome = 3100 (actual early) + 500 (pending Pai) = 3600
+        // Opening(Dec) = 6100 (no pending Nov); Ending(Dec) = 6100 + 500 (ONLY unsettled Pai; early 3100 NOT double-counted!) = 6600
+        var allSnapshot = MonthlyDashboardCalculator.Calculate(
+            account, YearMonth.Of(2026, 11), today, today, activeCard: null,
+            [], [expense], [], [], conditionId: null, fixedIncomes: [ownSalary, paiFixed]);
+
+        Assert.Equal(Money.FromDecimal(6100m), allSnapshot.Balance.Balance);
+        Assert.Equal(Money.FromDecimal(3500m), allSnapshot.CurrentMonthFlow.MonthlyIncome);
+        Assert.Equal(Money.FromDecimal(3000m), allSnapshot.CurrentMonthFlow.OwnMonthlyIncome);
+        Assert.Equal(66.7m, allSnapshot.CurrentMonthFlow.SavingsRatePercentage);
+        Assert.Equal(Money.FromDecimal(3600m), allSnapshot.NextMonthEstimate!.EstimatedIncome);
+        Assert.Equal(Money.FromDecimal(6100m), allSnapshot.NextMonthEstimate.ProjectedOpeningBalance);
+        Assert.Equal(Money.FromDecimal(6600m), allSnapshot.NextMonthEstimate.ProjectedEndingBalance);
+
+        // Under "Pai" filter: OwnMonthlyIncome == 0 -> SavingsRate == 0%
+        var paiSnapshot = MonthlyDashboardCalculator.Calculate(
+            account, YearMonth.Of(2026, 11), today, today, activeCard: null,
+            [], [expense], [], [], conditionId: paiId, fixedIncomes: [ownSalary, paiFixed]);
+
+        Assert.Equal(Money.FromDecimal(500m), paiSnapshot.CurrentMonthFlow.MonthlyIncome);
+        Assert.Equal(Money.Zero, paiSnapshot.CurrentMonthFlow.OwnMonthlyIncome);
+        Assert.Equal(0m, paiSnapshot.CurrentMonthFlow.SavingsRatePercentage);
+    }
+
     private static Account CreateAccount(decimal initialBalance, DateOnly initialDate) =>
         Account.Create(AccountId, OwnerId, "Conta Principal", Money.FromDecimal(initialBalance), TestTime.UtcOn(initialDate));
 }

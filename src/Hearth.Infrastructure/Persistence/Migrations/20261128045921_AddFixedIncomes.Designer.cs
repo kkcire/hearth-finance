@@ -868,7 +868,7 @@ namespace Hearth.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_fixed_incomes_purchase_conditions_condition_id");
 
-                    b.OwnsMany("Hearth.Domain.ValueObjects.FixedIncomeAmountChange", "_amountHistory", b1 =>
+                    b.OwnsMany("Hearth.Domain.ValueObjects.AmountChange", "_amountHistory", b1 =>
                         {
                             b1.Property<Guid>("fixed_income_id")
                                 .HasColumnType("uuid")

@@ -4,9 +4,10 @@ using Hearth.Domain.ValueObjects;
 namespace Hearth.Domain.Entities;
 
 /// <summary>
-/// Shared pure schedule logic for recurring monthly entities (<see cref="FixedExpense"/> and
-/// <see cref="CategoryBudget"/>) that keep an inclusive <c>[StartMonth, EndMonth]</c> range and
-/// an effective-dated amount history, without altering EF Core entity backing fields.
+/// Shared pure schedule logic for recurring monthly entities (<see cref="FixedExpense"/>,
+/// <see cref="FixedIncome"/>, and <see cref="CategoryBudget"/>) that keep an inclusive
+/// <c>[StartMonth, EndMonth]</c> range and an effective-dated amount history, without altering
+/// EF Core entity backing fields.
 /// </summary>
 internal static class MonthlyAmountSchedule
 {

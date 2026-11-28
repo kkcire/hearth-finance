@@ -48,7 +48,7 @@ internal sealed class FixedIncomeConfiguration : IEntityTypeConfiguration<FixedI
         builder.Ignore(income => income.AmountHistory);
         builder.Ignore(income => income.Receipts);
 
-        builder.OwnsMany<FixedIncomeAmountChange>("_amountHistory", history =>
+        builder.OwnsMany<AmountChange>("_amountHistory", history =>
         {
             history.ToTable("fixed_income_amount_changes");
 
@@ -68,7 +68,7 @@ internal sealed class FixedIncomeConfiguration : IEntityTypeConfiguration<FixedI
                 .HasColumnType("numeric(18,2)")
                 .IsRequired();
 
-            history.HasKey("fixed_income_id", nameof(FixedIncomeAmountChange.EffectiveFrom))
+            history.HasKey("fixed_income_id", nameof(AmountChange.EffectiveFrom))
                 .HasName("pk_fixed_income_amount_changes");
         });
 
