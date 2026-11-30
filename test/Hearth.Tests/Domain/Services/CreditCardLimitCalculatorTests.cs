@@ -61,7 +61,7 @@ public sealed class CreditCardLimitCalculatorTests
         {
             var used = CreditCardLimitCalculator.CalculateUsedLimit(CardId, day, [purchase]);
             var available = CreditCardLimitCalculator.CalculateAvailableLimit(card, day, [purchase]);
-            var balance = RealBalanceCalculator.Calculate(account, day, [], [], [], [purchase]);
+            var balance = RealBalanceCalculator.Calculate(account, day, [], [], [], [purchase], []);
 
             Assert.Equal(Money.FromDecimal(expectedUsed), used);
             Assert.Equal(Money.FromDecimal(expectedPaid), balance.CardInvoices);

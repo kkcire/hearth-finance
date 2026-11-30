@@ -128,6 +128,12 @@ public sealed class FixedIncome
             resolvedConditionId);
     }
 
+    /// <summary>
+    /// The first month that can still be changed: the current calendar month.
+    /// Past calendar months are frozen and never change.
+    /// </summary>
+    public static YearMonth FirstOpenMonth(DateOnly today) => MonthlyAmountSchedule.FirstOpenMonth(today);
+
     public bool IsActiveIn(YearMonth month) =>
         MonthlyAmountSchedule.IsActiveIn(StartMonth, EndMonth, month);
 
@@ -174,11 +180,52 @@ public sealed class FixedIncome
     }
 
     /// <summary>
-    /// Updates the baseline expected amount from <paramref name="effectiveFrom"/> onward without
-    /// rewriting the history of earlier months. Replaces any existing scheduled entries at or after
-    /// <paramref name="effectiveFrom"/>.
+    /// Atomically validates and updates details plus an optional baseline amount change so that
+    /// any validation or domain failure leaves the entity untouched. When <paramref name="newAmount"/>
+    /// is provided without <paramref name="effectiveFrom"/>, applies from
+    /// <c>max(FirstOpenMonth(today), StartMonth)</c>.
     /// </summary>
-    public void ChangeAmountFrom(YearMonth effectiveFrom, Money newAmount)
+    public void Update(
+        string description,
+        int expectedDayOfMonth,
+        Guid conditionId,
+        Money? newAmount,
+        YearMonth? effectiveFrom,
+        DateOnly today)
+    {
+        var validDescription = DomainValidation.ValidateRequiredText(
+            description, nameof(description), DomainValidation.MaxDescriptionLength);
+        ValidateExpectedDay(expectedDayOfMonth);
+        DomainValidation.EnsureNotEmpty(conditionId, nameof(conditionId), "income condition id");
+
+        if (newAmount is { } amount)
+        {
+            var firstOpen = MonthlyAmountSchedule.FirstOpenMonth(today);
+            var resolvedEffectiveFrom = effectiveFrom
+                ?? (firstOpen > StartMonth ? firstOpen : StartMonth);
+
+            ValidateAmountChange(resolvedEffectiveFrom, amount, today);
+            MonthlyAmountSchedule.ApplyAmountChange(_amountHistory, resolvedEffectiveFrom, amount);
+        }
+
+        Description = validDescription;
+        ExpectedDayOfMonth = expectedDayOfMonth;
+        ConditionId = conditionId;
+    }
+
+    /// <summary>
+    /// Updates the baseline expected amount from <paramref name="effectiveFrom"/> onward without
+    /// rewriting the history of earlier months. Past closed months (before
+    /// <see cref="FirstOpenMonth(DateOnly)"/>) are frozen and cannot be changed. Replaces any
+    /// existing scheduled entries at or after <paramref name="effectiveFrom"/>.
+    /// </summary>
+    public void ChangeAmountFrom(YearMonth effectiveFrom, Money newAmount, DateOnly today)
+    {
+        ValidateAmountChange(effectiveFrom, newAmount, today);
+        MonthlyAmountSchedule.ApplyAmountChange(_amountHistory, effectiveFrom, newAmount);
+    }
+
+    private void ValidateAmountChange(YearMonth effectiveFrom, Money newAmount, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(effectiveFrom);
         DomainValidation.EnsurePositiveAmount(newAmount, nameof(newAmount), "income amount");
@@ -193,20 +240,37 @@ public sealed class FixedIncome
             throw new DomainException("The fixed income has already ended before the effective month.");
         }
 
-        MonthlyAmountSchedule.ApplyAmountChange(_amountHistory, effectiveFrom, newAmount);
+        if (effectiveFrom < MonthlyAmountSchedule.FirstOpenMonth(today))
+        {
+            throw new DomainException("Months that are already frozen cannot be changed.");
+        }
     }
 
     /// <summary>
-    /// Sets the last active month (inclusive). Rejects stopping before <see cref="StartMonth"/>
-    /// or before any month that already has a confirmed receipt.
+    /// Sets the last active month (inclusive). Only months that are still open can start or stop
+    /// being active. Rejects stopping before <see cref="StartMonth"/> or before any month that
+    /// already has a confirmed receipt, and prunes future amount changes past <paramref name="endMonth"/>.
     /// </summary>
-    public void StopAt(YearMonth endMonth)
+    /// <returns>True if <see cref="EndMonth"/> changed; false if it was already <paramref name="endMonth"/>.</returns>
+    public bool StopAt(YearMonth endMonth, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(endMonth);
 
         if (endMonth < StartMonth)
         {
             throw new DomainException("The end month cannot be before the start month.");
+        }
+
+        var hasChange = MonthlyAmountSchedule.ValidateEndChange(
+            StartMonth,
+            EndMonth,
+            endMonth,
+            today,
+            "Months that are already frozen cannot be changed.");
+
+        if (!hasChange)
+        {
+            return false;
         }
 
         if (_receipts.Any(receipt => receipt.Month > endMonth))
@@ -216,12 +280,22 @@ public sealed class FixedIncome
         }
 
         EndMonth = endMonth;
+        _amountHistory.RemoveAll(change => change.EffectiveFrom > endMonth);
+        return true;
     }
 
-    /// <summary>Clears <see cref="EndMonth"/> so the fixed income becomes ongoing again. Idempotent.</summary>
-    public bool Reactivate()
+    /// <summary>
+    /// Clears <see cref="EndMonth"/> so the fixed income becomes ongoing again, provided reactivation
+    /// does not retroactively reopen past frozen months. Idempotent.
+    /// </summary>
+    public bool Reactivate(DateOnly today)
     {
-        if (EndMonth is null)
+        var hasChange = MonthlyAmountSchedule.ValidateReactivate(
+            EndMonth,
+            today,
+            "Months that are already frozen cannot be changed.");
+
+        if (!hasChange)
         {
             return false;
         }
@@ -238,6 +312,11 @@ public sealed class FixedIncome
         DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(account);
+        if (account.Id != AccountId)
+        {
+            throw new DomainException("The fixed income does not belong to this account.");
+        }
+
         account.EnsureCanRegisterInMonth(month);
         account.EnsureCanRegisterOn(receivedOn);
 

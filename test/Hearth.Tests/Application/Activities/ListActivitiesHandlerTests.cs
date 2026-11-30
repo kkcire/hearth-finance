@@ -150,6 +150,38 @@ public sealed class ListActivitiesHandlerTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AllMonthsQuery_CapsDistantEndMonthToCurrentMonthHorizon()
+    {
+        var account = Account.Create(
+            Guid.NewGuid(),
+            FakeCurrentUser.DefaultUserId,
+            "Conta Principal",
+            Money.FromDecimal(500m),
+            TestTime.UtcOn(new DateOnly(2026, 10, 1)),
+            isInitialBalanceConfirmed: true);
+        await _accounts.AddAsync(account);
+
+        // Distant EndMonth (2099-12) must NOT enumerate ~880 future months in memory when Year/Month are null.
+        var longSalary = FixedIncome.Create(
+            Guid.NewGuid(), account.Id, YearMonth.Of(2026, 10), YearMonth.Of(2099, 12), 5, Money.FromDecimal(5000m), "Salário Longo");
+        await _fixedIncomes.AddAsync(longSalary);
+
+        var longRent = FixedExpense.Create(
+            Guid.NewGuid(), account.Id, YearMonth.Of(2026, 10), YearMonth.Of(2099, 12), Money.FromDecimal(1800m), "Aluguel Longo", SystemCategories.ServicesId);
+        await _fixedExpenses.AddAsync(longRent);
+
+        // Today is 2026-11-25 -> horizon is 2026-11 -> only Oct & Nov (2 entries each)
+        var fixedIncomeItems = await _handler.ExecuteAsync(
+            new ListActivitiesQuery(account.Id, MovementType: ListActivitiesHandler.FixedIncomeType));
+        Assert.Equal(2, fixedIncomeItems.Count);
+        Assert.All(fixedIncomeItems, item => Assert.True(item.Date <= new DateOnly(2026, 11, 30)));
+
+        var fixedExpenseItems = await _handler.ExecuteAsync(
+            new ListActivitiesQuery(account.Id, MovementType: ListActivitiesHandler.FixedExpenseType));
+        Assert.Equal(2, fixedExpenseItems.Count);
+    }
+
+    [Fact]
     public void DependencyInjection_RegistersListActivitiesHandler()
     {
         var services = new ServiceCollection();

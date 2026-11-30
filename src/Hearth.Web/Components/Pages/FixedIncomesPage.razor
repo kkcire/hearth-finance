@@ -31,7 +31,7 @@
 
     <div class="hearth-command-bar">
         <div class="hearth-command-controls">
-            <MonthNavigator Month="_selectedMonth" MinMonth="TrackingStartPeriod" MonthChanged="OnMonthChangedAsync" Disabled="_saving" />
+            <MonthNavigator Month="_selectedMonth" MinMonth="TrackingStartPeriod" MonthChanged="OnMonthChangedAsync" Disabled="_saving || _loading" />
             <MudSwitch T="bool" @bind-Value="_showInactiveInMonth" Color="Color.Primary" Label="Mostrar inativas no mês" />
         </div>
 
@@ -307,6 +307,8 @@
                                    Variant="Variant.Outlined"
                                    DateFormat="dd/MM/yyyy"
                                    Culture="@HearthFormat.PtBr"
+                                   MinDate="@(TrackingStartDate is { } minDate ? HearthFormat.ToDateTime(minDate) : null)"
+                                   MaxDate="@HearthFormat.ToDateTime(Clock.Today)"
                                    Editable="true"
                                    Disabled="_saving"
                                    data-testid="confirm-fixed-income-date-input" />
@@ -383,7 +385,7 @@
                         }
                         else
                         {
-                            <span class="hearth-status-pill is-muted" data-testid="@($"fixed-income-status-{context.Id}")">
+                            <span class="hearth-status-pill is-neutral" data-testid="@($"fixed-income-status-{context.Id}")">
                                 Inativa
                             </span>
                         }
@@ -471,6 +473,8 @@
     private bool _showInactiveInMonth;
     private bool _loading = true;
     private bool _saving;
+    private long _loadVersion;
+    private CancellationTokenSource? _loadCts;
 
     private bool _showCreateForm;
     private string _description = string.Empty;
@@ -526,30 +530,75 @@
         _selectedMonth = YearMonth.From(Clock.Today);
     }
 
+    protected override void OnAccountChanged()
+    {
+        CancelPanels();
+        if (TrackingStartPeriod is { } minMonth && _selectedMonth < minMonth)
+        {
+            _selectedMonth = minMonth;
+        }
+    }
+
+    public override void Dispose()
+    {
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = null;
+        base.Dispose();
+    }
+
     protected override async Task LoadDataAsync(CancellationToken cancellationToken)
     {
+        var version = Interlocked.Increment(ref _loadVersion);
+
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var loadToken = _loadCts.Token;
+
+        if (TrackingStartPeriod is { } minMonth && _selectedMonth < minMonth)
+        {
+            _selectedMonth = minMonth;
+        }
+
         _loading = true;
-
-        var result = await Executor.ExecuteAsync<ListFixedIncomesHandler, IReadOnlyList<FixedIncomeDto>>(
-            (handler, ct) => handler.ExecuteAsync(
-                new ListFixedIncomesQuery(AccountId, _selectedMonth.Year, _selectedMonth.Month), ct),
-            cancellationToken: cancellationToken);
-
-        var conditionsResult = await Executor.ExecuteAsync<ListPurchaseConditionsHandler, IReadOnlyList<PurchaseConditionDto>>(
-            (handler, ct) => handler.ExecuteAsync(new ListPurchaseConditionsQuery(IncludeArchived: true), ct),
-            cancellationToken: cancellationToken);
-
-        if (result.IsSuccess && result.Value is not null)
+        try
         {
-            _incomes = result.Value;
-        }
+            var result = await Executor.ExecuteAsync<ListFixedIncomesHandler, IReadOnlyList<FixedIncomeDto>>(
+                (handler, ct) => handler.ExecuteAsync(
+                    new ListFixedIncomesQuery(AccountId, _selectedMonth.Year, _selectedMonth.Month), ct),
+                cancellationToken: loadToken);
 
-        if (conditionsResult.IsSuccess && conditionsResult.Value is not null)
+            var conditionsResult = await Executor.ExecuteAsync<ListPurchaseConditionsHandler, IReadOnlyList<PurchaseConditionDto>>(
+                (handler, ct) => handler.ExecuteAsync(new ListPurchaseConditionsQuery(IncludeArchived: true), ct),
+                cancellationToken: loadToken);
+
+            if (version != _loadVersion || loadToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _incomes = result.Value;
+            }
+
+            if (conditionsResult.IsSuccess && conditionsResult.Value is not null)
+            {
+                _allConditions = conditionsResult.Value;
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            _allConditions = conditionsResult.Value;
+            // Superseded by a newer month/account load request.
         }
-
-        _loading = false;
+        finally
+        {
+            if (version == _loadVersion)
+            {
+                _loading = false;
+            }
+        }
     }
 
     private async Task OnMonthChangedAsync(YearMonth month)
@@ -590,8 +639,17 @@
         _editExpectedDay = income.ExpectedDayOfMonth;
         _editConditionId = income.ConditionId;
         _editNewAmount = null;
-        _editEffectiveMonth = _selectedMonth.Month;
-        _editEffectiveYear = _selectedMonth.Year;
+
+        var firstOpen = YearMonth.From(Clock.Today);
+        var defaultEffective = _selectedMonth >= firstOpen ? _selectedMonth : firstOpen;
+        var incomeStart = YearMonth.Of(income.StartYear, income.StartMonth);
+        if (defaultEffective < incomeStart)
+        {
+            defaultEffective = incomeStart;
+        }
+
+        _editEffectiveMonth = defaultEffective.Month;
+        _editEffectiveYear = defaultEffective.Year;
         _stopEndMonth = income.EndMonth ?? _selectedMonth.Month;
         _stopEndYear = income.EndYear ?? _selectedMonth.Year;
     }
@@ -605,6 +663,11 @@
         var day = Math.Min(income.ExpectedDayOfMonth, DateTime.DaysInMonth(_selectedMonth.Year, _selectedMonth.Month));
         var expectedDate = new DateOnly(_selectedMonth.Year, _selectedMonth.Month, day);
         var defaultDate = expectedDate <= Clock.Today ? expectedDate : Clock.Today;
+        if (TrackingStartDate is { } minDate && defaultDate < minDate)
+        {
+            defaultDate = minDate;
+        }
+
         _confirmReceivedOn = HearthFormat.ToDateTime(defaultDate);
     }
 
@@ -637,9 +700,8 @@
             if (result.IsSuccess)
             {
                 CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {
@@ -675,9 +737,8 @@
             if (result.IsSuccess)
             {
                 CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {
@@ -705,9 +766,8 @@
             if (result.IsSuccess)
             {
                 CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {
@@ -735,9 +795,8 @@
             if (result.IsSuccess)
             {
                 CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {
@@ -773,9 +832,8 @@
             if (result.IsSuccess)
             {
                 CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {
@@ -793,13 +851,17 @@
         _saving = true;
         try
         {
-            await Executor.ExecuteAsync<RevertFixedIncomeReceiptHandler, bool>(
+            var result = await Executor.ExecuteAsync<RevertFixedIncomeReceiptHandler, bool>(
                 (handler, ct) => handler.ExecuteAsync(
                     new RevertFixedIncomeReceiptCommand(incomeId, _selectedMonth.Year, _selectedMonth.Month), ct),
                 successMessage: "Recebimento revertido.",
                 cancellationToken: ComponentCancellationToken);
 
-            await LoadDataAsync(ComponentCancellationToken);
+            if (result.IsSuccess)
+            {
+                CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
+            }
         }
         finally
         {
@@ -824,10 +886,9 @@
 
             if (result.IsSuccess)
             {
-                _confirmDeleteId = null;
+                CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {

@@ -1,5 +1,6 @@
 using Hearth.Application.Abstractions;
 using Hearth.Application.Authorization;
+using Hearth.Domain.Entities;
 using Hearth.Domain.ValueObjects;
 
 namespace Hearth.Application.FixedIncomes.ListFixedIncomes;
@@ -54,7 +55,19 @@ public sealed class ListFixedIncomesHandler
             .Select(income => FixedIncomeDto.FromEntity(
                 income,
                 targetMonth,
-                conditionNames.GetValueOrDefault(income.ConditionId, "Própria")))
+                ResolveConditionName(income, conditionNames)))
             .ToList();
+    }
+
+    private static string ResolveConditionName(
+        FixedIncome income,
+        IReadOnlyDictionary<Guid, string> conditionNames)
+    {
+        if (conditionNames.TryGetValue(income.ConditionId, out var name))
+        {
+            return name;
+        }
+
+        return income.IsOwn ? "Própria" : "Outros";
     }
 }

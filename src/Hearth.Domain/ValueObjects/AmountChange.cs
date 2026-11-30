@@ -19,5 +19,10 @@ public sealed record AmountChange
 
     public YearMonth EffectiveFrom { get; }
 
-    public Money Amount { get; }
+    public Money Amount { get; private set; }
+
+    internal void UpdateAmount(Money amount)
+    {
+        Amount = amount;
+    }
 }

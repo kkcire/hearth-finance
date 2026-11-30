@@ -28,11 +28,12 @@ public class RealBalanceCalculatorTests
         var account = NewAccount();
         var until = new DateOnly(2026, 11, 20);
 
-        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(null!, until, [], [], [], []));
-        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, null!, [], [], []));
-        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, [], null!, [], []));
-        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, [], [], null!, []));
-        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, [], [], [], null!));
+        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(null!, until, [], [], [], [], []));
+        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, null!, [], [], [], []));
+        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, [], null!, [], [], []));
+        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, [], [], null!, [], []));
+        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, [], [], [], null!, []));
+        Assert.Throws<ArgumentNullException>(() => RealBalanceCalculator.Calculate(account, until, [], [], [], [], null!));
     }
 
     [Fact]
@@ -41,7 +42,7 @@ public class RealBalanceCalculatorTests
         var account = NewAccount(initialBalance: -250.50m);
         var until = new DateOnly(2026, 11, 20);
 
-        var balance = RealBalanceCalculator.Calculate(account, until, [], [], [], []);
+        var balance = RealBalanceCalculator.Calculate(account, until, [], [], [], [], []);
 
         Assert.Equal(until, balance.Until);
         Assert.Equal(M(-250.50m), balance.InitialBalance);
@@ -76,9 +77,9 @@ public class RealBalanceCalculatorTests
             Guid.NewGuid(), AccountId, CardId, new DateOnly(2026, 10, 10), M(300m), 2, 1,
             Rule3_12, SystemPurchaseConditions.OwnId, "Tênis", SystemCategories.ShoppingId);
 
-        // On Oct 31: income NOT received yet (ReceivedOn = Nov 5), invoice NOT due yet
+        // On Oct 31: income NOT received yet (Date = Nov 5), invoice NOT due yet
         var onOct31 = RealBalanceCalculator.Calculate(
-            account, new DateOnly(2026, 10, 31), [income], [direct], [fixedExp], [purchase]);
+            account, new DateOnly(2026, 10, 31), [income], [direct], [fixedExp], [purchase], []);
         Assert.Equal(Money.Zero, onOct31.Incomes);
         Assert.Equal(M(100m), onOct31.DirectExpenses);
         Assert.Equal(M(200m), onOct31.FixedExpenses);
@@ -87,7 +88,7 @@ public class RealBalanceCalculatorTests
 
         // Before Nov 12: income received on Nov 5 (+500), invoice still not due -> 1000 + 500 - 100 - 200 = 1200
         var beforeDue = RealBalanceCalculator.Calculate(
-            account, new DateOnly(2026, 11, 11), [income], [direct], [fixedExp], [purchase]);
+            account, new DateOnly(2026, 11, 11), [income], [direct], [fixedExp], [purchase], []);
         Assert.Equal(M(500m), beforeDue.Incomes);
         Assert.Equal(M(100m), beforeDue.DirectExpenses);
         Assert.Equal(M(200m), beforeDue.FixedExpenses);
@@ -96,13 +97,13 @@ public class RealBalanceCalculatorTests
 
         // On Nov 12: 1st installment settles automatically -> 1200 - 150 = 1050
         var onFirstDue = RealBalanceCalculator.Calculate(
-            account, new DateOnly(2026, 11, 12), [income], [direct], [fixedExp], [purchase]);
+            account, new DateOnly(2026, 11, 12), [income], [direct], [fixedExp], [purchase], []);
         Assert.Equal(M(150m), onFirstDue.CardInvoices);
         Assert.Equal(M(1050m), onFirstDue.Balance);
 
         // On Dec 12: 2nd installment also settles -> 1200 - 300 = 900
         var onSecondDue = RealBalanceCalculator.Calculate(
-            account, new DateOnly(2026, 12, 12), [income], [direct], [fixedExp], [purchase]);
+            account, new DateOnly(2026, 12, 12), [income], [direct], [fixedExp], [purchase], []);
         Assert.Equal(M(300m), onSecondDue.CardInvoices);
         Assert.Equal(M(900m), onSecondDue.Balance);
     }
@@ -142,6 +143,7 @@ public class RealBalanceCalculatorTests
             [incomeBefore, incomeOnInitial, incomeOnUntil, incomeAfterUntil, incomeOtherAccount],
             [directBefore, directOnInitial, directOnUntil, directAfterUntil, directOtherAccount],
             [fixedWithHistory, fixedUnpaid, fixedOtherAccount],
+            [],
             []);
 
         Assert.Equal(M(500m), balance.Incomes);
@@ -169,13 +171,13 @@ public class RealBalanceCalculatorTests
 
         // On Oct 31: archived card (due Oct 1) settled; dueNextMonth (closed Oct 25, due Nov 5) NOT settled yet!
         var onOct31 = RealBalanceCalculator.Calculate(
-            account, new DateOnly(2026, 10, 31), [], [], [], [dueNextMonth, archivedCardPurchase]);
+            account, new DateOnly(2026, 10, 31), [], [], [], [dueNextMonth, archivedCardPurchase], []);
         Assert.Equal(M(80m), onOct31.CardInvoices);
         Assert.Equal(M(920m), onOct31.Balance);
 
         // On Nov 5: both settled (80 + 120 = 200)
         var onNov5 = RealBalanceCalculator.Calculate(
-            account, new DateOnly(2026, 11, 5), [], [], [], [dueNextMonth, archivedCardPurchase]);
+            account, new DateOnly(2026, 11, 5), [], [], [], [dueNextMonth, archivedCardPurchase], []);
         Assert.Equal(M(200m), onNov5.CardInvoices);
         Assert.Equal(M(800m), onNov5.Balance);
     }
@@ -208,7 +210,7 @@ public class RealBalanceCalculatorTests
             Rule3_12, SystemPurchaseConditions.OwnId, "Outra conta", SystemCategories.ShoppingId);
 
         var balance = RealBalanceCalculator.Calculate(
-            account, new DateOnly(2026, 12, 31), [], [], [], [beforeInitial, preTrackingAndTracked, inProgress, otherAccount]);
+            account, new DateOnly(2026, 12, 31), [], [], [], [beforeInitial, preTrackingAndTracked, inProgress, otherAccount], []);
 
         Assert.Equal(M(300m), balance.CardInvoices); // 100 (Oct 12) + 100 (Oct 12) + 100 (Nov 12)
         Assert.Equal(M(700m), balance.Balance);
@@ -225,7 +227,7 @@ public class RealBalanceCalculatorTests
             Rule25_5, SystemPurchaseConditions.OwnId, "Compra pré-saldo", SystemCategories.ShoppingId);
 
         // On 23/11: RealBalance untouched (2000), limit used = 300, Dec due invoice = 300
-        var realOn23Nov = RealBalanceCalculator.Calculate(account, initialDate, [], [], [], [purchase]);
+        var realOn23Nov = RealBalanceCalculator.Calculate(account, initialDate, [], [], [], [purchase], []);
         Assert.Equal(Money.Zero, realOn23Nov.CardInvoices);
         Assert.Equal(M(2000m), realOn23Nov.Balance);
         Assert.Equal(M(300m), CreditCardLimitCalculator.CalculateUsedLimit(CardId, initialDate, [purchase], account.TrackingStartDate));
@@ -233,7 +235,7 @@ public class RealBalanceCalculatorTests
 
         // On 05/12: RealBalance auto-settles the 300 installment -> 1700, limit released -> 0
         var dueDate = new DateOnly(2026, 12, 5);
-        var realOnDue = RealBalanceCalculator.Calculate(account, dueDate, [], [], [], [purchase]);
+        var realOnDue = RealBalanceCalculator.Calculate(account, dueDate, [], [], [], [purchase], []);
         Assert.Equal(M(300m), realOnDue.CardInvoices);
         Assert.Equal(M(1700m), realOnDue.Balance);
         Assert.Equal(Money.Zero, CreditCardLimitCalculator.CalculateUsedLimit(CardId, dueDate, [purchase], account.TrackingStartDate));
@@ -271,7 +273,7 @@ public class RealBalanceCalculatorTests
         Assert.Equal(M(100m), InvoiceCalculator.CalculateByDueMonth(AccountId, YearMonth.Of(2026, 12), purchases, minDueDate: trackingStart));
 
         // RealBalance on 2026-11-22 deducts ONLY installment 10 (due Nov 12 >= Nov 1) ONCE — never pre-tracking installments or double-counting purchase + invoice
-        var realBalance = RealBalanceCalculator.Calculate(account, today, [], [], [], purchases);
+        var realBalance = RealBalanceCalculator.Calculate(account, today, [], [], [], purchases, []);
         Assert.Equal(M(100m), realBalance.CardInvoices);
         Assert.Equal(M(1900m), realBalance.Balance);
 
@@ -294,25 +296,25 @@ public class RealBalanceCalculatorTests
         Assert.Equal(M(1500m), account.InitialBalance);
 
         // On Nov 8: 1500 - 800 (Nov 5) = 700
-        var onNov8 = RealBalanceCalculator.Calculate(account, new DateOnly(2026, 11, 8), [dec5Income], [nov5Expense, nov15Expense], [], []);
+        var onNov8 = RealBalanceCalculator.Calculate(account, new DateOnly(2026, 11, 8), [dec5Income], [nov5Expense, nov15Expense], [], [], []);
         Assert.Equal(M(1500m), onNov8.InitialBalance);
         Assert.Equal(M(800m), onNov8.DirectExpenses);
         Assert.Equal(M(700m), onNov8.Balance);
 
         // On Nov 30: 1500 - 800 - 200 = 500
-        var novClosing = RealBalanceCalculator.Calculate(account, new DateOnly(2026, 11, 30), [dec5Income], [nov5Expense, nov15Expense], [], []);
+        var novClosing = RealBalanceCalculator.Calculate(account, new DateOnly(2026, 11, 30), [dec5Income], [nov5Expense, nov15Expense], [], [], []);
         Assert.Equal(M(500m), novClosing.Balance);
 
         // On Dec 10: 1500 - 1000 + 500 = 1000
-        var decCash = RealBalanceCalculator.Calculate(account, new DateOnly(2026, 12, 10), [dec5Income], [nov5Expense, nov15Expense], [], []);
+        var decCash = RealBalanceCalculator.Calculate(account, new DateOnly(2026, 12, 10), [dec5Income], [nov5Expense, nov15Expense], [], [], []);
         Assert.Equal(M(1000m), decCash.Balance);
 
         // Updating Day-1 balance to R$ 0,00 and negative -R$ 350,00 recalculates from Day 1
         account.SetBalance(Guid.NewGuid(), Money.Zero, "Zerar saldo inicial", TestTime.UtcOn(2026, 12, 12));
-        Assert.Equal(M(-500m), RealBalanceCalculator.Calculate(account, new DateOnly(2026, 12, 12), [dec5Income], [nov5Expense, nov15Expense], [], []).Balance);
+        Assert.Equal(M(-500m), RealBalanceCalculator.Calculate(account, new DateOnly(2026, 12, 12), [dec5Income], [nov5Expense, nov15Expense], [], [], []).Balance);
 
         account.SetBalance(Guid.NewGuid(), M(-350m), "Cheque especial dia 1", TestTime.UtcOn(2026, 12, 15));
-        Assert.Equal(M(-850m), RealBalanceCalculator.Calculate(account, new DateOnly(2026, 12, 15), [dec5Income], [nov5Expense, nov15Expense], [], []).Balance);
+        Assert.Equal(M(-850m), RealBalanceCalculator.Calculate(account, new DateOnly(2026, 12, 15), [dec5Income], [nov5Expense, nov15Expense], [], [], []).Balance);
     }
 
     [Fact]

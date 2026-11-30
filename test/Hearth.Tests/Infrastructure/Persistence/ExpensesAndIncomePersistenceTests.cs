@@ -1,6 +1,8 @@
 using Hearth.Application.Abstractions;
 using Hearth.Domain.Entities;
 using Hearth.Domain.ValueObjects;
+using Hearth.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -198,7 +200,7 @@ public sealed class ExpensesAndIncomePersistenceTests : IAsyncLifetime
 
             var fixedIncome = FixedIncome.Create(
                 incomeId, accountId, YearMonth.Of(2026, 1), null, 5, Money.FromDecimal(4000.00m), "Salário", conditionId);
-            fixedIncome.ChangeAmountFrom(YearMonth.Of(2026, 7), Money.FromDecimal(4500.00m));
+            fixedIncome.ChangeAmountFrom(YearMonth.Of(2026, 7), Money.FromDecimal(4500.00m), new DateOnly(2026, 1, 15));
             fixedIncome.ConfirmReceipt(YearMonth.Of(2026, 1), new DateOnly(2026, 1, 5), Money.FromDecimal(4200.00m), new DateOnly(2026, 12, 31));
 
             await repo.AddAsync(fixedIncome);
@@ -220,7 +222,7 @@ public sealed class ExpensesAndIncomePersistenceTests : IAsyncLifetime
             loaded.UpdateDetails("Salário CLT", 6, conditionId);
             loaded.ConfirmReceipt(YearMonth.Of(2026, 7), new DateOnly(2026, 7, 6), Money.FromDecimal(4800.00m), new DateOnly(2026, 12, 31));
             loaded.RevertReceipt(YearMonth.Of(2026, 1));
-            loaded.StopAt(YearMonth.Of(2026, 12));
+            loaded.StopAt(YearMonth.Of(2026, 12), new DateOnly(2026, 7, 10));
 
             await repo.UpdateAsync(loaded);
             await uow.SaveChangesAsync();
@@ -252,7 +254,187 @@ public sealed class ExpensesAndIncomePersistenceTests : IAsyncLifetime
         await using (var scope = _fixture.CreateScope())
         {
             var repo = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+            var db = scope.ServiceProvider.GetRequiredService<HearthDbContext>();
             Assert.Null(await repo.GetByIdAsync(incomeId));
+
+            var remainingChanges = await db.Database
+                .SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM fixed_income_amount_changes WHERE fixed_income_id = {0}", incomeId)
+                .SingleAsync();
+            var remainingReceipts = await db.Database
+                .SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM fixed_income_receipts WHERE fixed_income_id = {0}", incomeId)
+                .SingleAsync();
+            Assert.Equal(0, remainingChanges);
+            Assert.Equal(0, remainingReceipts);
+        }
+    }
+
+    [Fact]
+    public async Task FixedIncomeRepository_TrackedSameMonthAndNewMonthChangeAmountFrom_SavesWithoutCompositeKeyConflictAndSupportsReactivateAndPruning()
+    {
+        var (accountId, _, _, conditionId) = await SeedAccountCardAndCategoryAsync();
+        var incomeId = Guid.CreateVersion7();
+
+        // Scope 1: Persist initial FixedIncome (StartMonth = 2026-01, amount = 4000)
+        await using (var scope = _fixture.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+            var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            var income = FixedIncome.Create(
+                incomeId, accountId, YearMonth.Of(2026, 1), null, 5, Money.FromDecimal(4000.00m), "Salário", conditionId);
+
+            await repo.AddAsync(income);
+            await uow.SaveChangesAsync();
+        }
+
+        // Scope 2: Load tracked entity, replace SAME EffectiveFrom (2026-01) AND add a NEW EffectiveFrom (2026-06)
+        await using (var scope = _fixture.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+            var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            var tracked = await repo.GetByIdAsync(incomeId);
+            Assert.NotNull(tracked);
+
+            tracked.ChangeAmountFrom(YearMonth.Of(2026, 1), Money.FromDecimal(4300.00m), new DateOnly(2026, 1, 15));
+            tracked.ChangeAmountFrom(YearMonth.Of(2026, 6), Money.FromDecimal(4800.00m), new DateOnly(2026, 6, 10));
+
+            await repo.UpdateAsync(tracked);
+            await uow.SaveChangesAsync();
+        }
+
+        // Scope 3: Reload in fresh DbContext, verify persisted values, then replace SAME 2026-06 AND add future 2026-10
+        await using (var scope = _fixture.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+            var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            var reloaded = await repo.GetByIdAsync(incomeId);
+            Assert.NotNull(reloaded);
+            Assert.Equal(2, reloaded.AmountHistory.Count);
+            Assert.Equal(Money.FromDecimal(4300.00m), reloaded.GetExpectedAmountFor(YearMonth.Of(2026, 1)));
+            Assert.Equal(Money.FromDecimal(4800.00m), reloaded.GetExpectedAmountFor(YearMonth.Of(2026, 6)));
+
+            reloaded.ChangeAmountFrom(YearMonth.Of(2026, 6), Money.FromDecimal(5100.00m), new DateOnly(2026, 6, 20));
+            reloaded.ChangeAmountFrom(YearMonth.Of(2026, 10), Money.FromDecimal(5500.00m), new DateOnly(2026, 6, 20));
+
+            await repo.UpdateAsync(reloaded);
+            await uow.SaveChangesAsync();
+        }
+
+        // Scope 4: Reload, verify 3 entries, StopAt(2026-08) pruning future 2026-10 from PostgreSQL
+        await using (var scope = _fixture.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+            var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            var reloaded = await repo.GetByIdAsync(incomeId);
+            Assert.NotNull(reloaded);
+            Assert.Equal(3, reloaded.AmountHistory.Count);
+            Assert.Equal(Money.FromDecimal(5100.00m), reloaded.GetExpectedAmountFor(YearMonth.Of(2026, 6)));
+            Assert.Equal(Money.FromDecimal(5500.00m), reloaded.GetExpectedAmountFor(YearMonth.Of(2026, 10)));
+
+            Assert.True(reloaded.StopAt(YearMonth.Of(2026, 8), new DateOnly(2026, 8, 15)));
+
+            await repo.UpdateAsync(reloaded);
+            await uow.SaveChangesAsync();
+        }
+
+        // Scope 5: Reload, verify EndMonth = 2026-08 and 2026-10 pruned, then Reactivate() -> EndMonth = NULL
+        await using (var scope = _fixture.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+            var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            var reloaded = await repo.GetByIdAsync(incomeId);
+            Assert.NotNull(reloaded);
+            Assert.Equal(YearMonth.Of(2026, 8), reloaded.EndMonth);
+            Assert.Equal(2, reloaded.AmountHistory.Count);
+            Assert.DoesNotContain(reloaded.AmountHistory, c => c.EffectiveFrom == YearMonth.Of(2026, 10));
+
+            Assert.True(reloaded.Reactivate(new DateOnly(2026, 8, 20)));
+
+            await repo.UpdateAsync(reloaded);
+            await uow.SaveChangesAsync();
+        }
+
+        // Scope 6: Final reload confirms EndMonth is NULL and pruned 2026-10 never resurfaced
+        await using (var scope = _fixture.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+
+            var final = await repo.GetByIdAsync(incomeId);
+            Assert.NotNull(final);
+            Assert.Null(final.EndMonth);
+            Assert.Equal(2, final.AmountHistory.Count);
+            Assert.Equal(Money.FromDecimal(5100.00m), final.GetExpectedAmountFor(YearMonth.Of(2026, 10)));
+        }
+    }
+
+    [Fact]
+    public async Task FixedIncomeRepository_EnforcesMultiAccountIsolationAndForeignKeyRestrictConstraints()
+    {
+        var userId = Guid.CreateVersion7();
+        var accountAId = Guid.CreateVersion7();
+        var accountBId = Guid.CreateVersion7();
+        var conditionId = Guid.CreateVersion7();
+        var incomeAId = Guid.CreateVersion7();
+        var incomeBId = Guid.CreateVersion7();
+
+        await using (var scope = _fixture.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+            var accounts = scope.ServiceProvider.GetRequiredService<IAccountRepository>();
+            var conditions = scope.ServiceProvider.GetRequiredService<IPurchaseConditionRepository>();
+            var fixedIncomes = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+            var uow = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            await users.AddAsync(User.Create(
+                userId, "Erick", $"isolation-{userId:N}@hearth.app", "hash-placeholder", new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero)));
+            await accounts.AddAsync(Account.Create(
+                accountAId, userId, "Conta A", Money.FromDecimal(1000m), TestTime.UtcOn(new DateOnly(2026, 1, 1))));
+            await accounts.AddAsync(Account.Create(
+                accountBId, userId, "Conta B", Money.FromDecimal(2000m), TestTime.UtcOn(new DateOnly(2026, 1, 1))));
+            await conditions.AddAsync(PurchaseCondition.CreateForUser(conditionId, userId, "Cliente X"));
+
+            await fixedIncomes.AddAsync(FixedIncome.Create(
+                incomeAId, accountAId, YearMonth.Of(2026, 1), null, 5, Money.FromDecimal(5000m), "Salário A", conditionId));
+            await fixedIncomes.AddAsync(FixedIncome.Create(
+                incomeBId, accountBId, YearMonth.Of(2026, 1), null, 10, Money.FromDecimal(3000m), "Salário B"));
+
+            await uow.SaveChangesAsync();
+        }
+
+        // Verify multi-account isolation in GetByAccountAsync
+        await using (var scope = _fixture.CreateScope())
+        {
+            var fixedIncomes = scope.ServiceProvider.GetRequiredService<IFixedIncomeRepository>();
+
+            var fromA = await fixedIncomes.GetByAccountAsync(accountAId);
+            var fromB = await fixedIncomes.GetByAccountAsync(accountBId);
+
+            Assert.Equal(incomeAId, Assert.Single(fromA).Id);
+            Assert.Equal(incomeBId, Assert.Single(fromB).Id);
+        }
+
+        // Verify FK DeleteBehavior.Restrict on accounts
+        await using (var scope = _fixture.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HearthDbContext>();
+            var accountA = await db.Accounts.SingleAsync(a => a.Id == accountAId);
+            db.Accounts.Remove(accountA);
+
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+
+        // Verify FK DeleteBehavior.Restrict on purchase_conditions
+        await using (var scope = _fixture.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HearthDbContext>();
+            var condition = await db.PurchaseConditions.SingleAsync(c => c.Id == conditionId);
+            db.PurchaseConditions.Remove(condition);
+
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
         }
     }
 }

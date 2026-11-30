@@ -2,10 +2,12 @@ using Bunit;
 using Hearth.Application.Categories.ArchiveCategory;
 using Hearth.Application.Categories.CreateCategory;
 using Hearth.Application.DirectExpenses.RegisterDirectExpense;
+using Hearth.Application.FixedIncomes.CreateFixedIncome;
 using Hearth.Domain;
 using Hearth.Domain.ValueObjects;
 using Hearth.Web.Components.Pages;
 using MudBlazor;
+using MudBlazor.Extensions;
 
 namespace Hearth.Tests.Web.Pages;
 
@@ -208,6 +210,108 @@ public sealed class EntriesPagesTests : WebTestBase
         // Delete
         await cut.Find($"[data-testid='delete-fixed-income-{created.Id}']").ClickAsync();
         await cut.Find($"[data-testid='confirm-delete-fixed-income-{created.Id}']").ClickAsync();
+        Assert.Empty(await FixedIncomes.GetByAccountAsync(accountId));
+    }
+
+    [Fact]
+    public async Task FixedIncomesPage_StopMonthSwitchInactiveNeutralPillAndReactivate()
+    {
+        Clock.Today = new DateOnly(2026, 11, 20);
+        var accountId = await SeedAccountAsync(initialBalanceDate: new DateOnly(2026, 10, 1));
+        var createdResult = await Executor.ExecuteAsync<CreateFixedIncomeHandler, Guid>(
+            (h, ct) => h.ExecuteAsync(new CreateFixedIncomeCommand(accountId, 2026, 11, null, null, 5, 4000m, "Salário"), ct),
+            showErrorSnackbar: false);
+        var incomeId = createdResult.Value;
+
+        Render<MudPopoverProvider>();
+        var cut = Render<FixedIncomesPage>();
+
+        // Stop at Nov 2026
+        await cut.Find($"[data-testid='edit-fixed-income-{incomeId}']").ClickAsync();
+        await cut.Find("[data-testid='save-fixed-income-stop']").ClickAsync();
+
+        var stopped = await FixedIncomes.GetByIdAsync(incomeId);
+        Assert.Equal(YearMonth.Of(2026, 11), stopped!.EndMonth);
+
+        // Navigate to Dec 2026 -> hidden while "Mostrar inativas no mês" is off
+        await cut.Find("[data-testid='month-next']").ClickAsync();
+        Assert.Empty(cut.FindAll($"[data-testid='fixed-income-status-{incomeId}']"));
+
+        // Toggle "Mostrar inativas no mês" -> shows inactive row with .is-neutral pill (never .is-muted) and no confirm action
+        var inactiveSwitch = cut.FindComponent<MudSwitch<bool>>();
+        await cut.InvokeAsync(() => inactiveSwitch.Instance.ValueChanged.InvokeAsync(true));
+
+        var statusPill = cut.Find($"[data-testid='fixed-income-status-{incomeId}']");
+        Assert.Equal("Inativa", statusPill.TextContent.Trim());
+        Assert.Contains("is-neutral", statusPill.ClassList);
+        Assert.DoesNotContain("is-muted", statusPill.ClassList);
+        Assert.Empty(cut.FindAll($"[data-testid='confirm-fixed-income-{incomeId}']"));
+
+        // Reactivate from Edit panel -> becomes active ("Prevista") in Dec 2026 again
+        await cut.Find($"[data-testid='edit-fixed-income-{incomeId}']").ClickAsync();
+        await cut.Find("[data-testid='reactivate-fixed-income']").ClickAsync();
+
+        var reactivated = await FixedIncomes.GetByIdAsync(incomeId);
+        Assert.Null(reactivated!.EndMonth);
+        Assert.Equal("Prevista", cut.Find($"[data-testid='fixed-income-status-{incomeId}']").TextContent.Trim());
+        Assert.NotEmpty(cut.FindAll($"[data-testid='confirm-fixed-income-{incomeId}']"));
+    }
+
+    [Fact]
+    public async Task FixedIncomesPage_EffectiveFromOverrideFailedMutationPreservesStateAndSetsDatePickerBounds()
+    {
+        Clock.Today = new DateOnly(2026, 11, 20);
+        var trackingStart = new DateOnly(2026, 10, 1);
+        var accountId = await SeedAccountAsync(initialBalanceDate: trackingStart);
+        var createdResult = await Executor.ExecuteAsync<CreateFixedIncomeHandler, Guid>(
+            (h, ct) => h.ExecuteAsync(new CreateFixedIncomeCommand(accountId, 2026, 10, null, null, 5, 5000m, "Salário"), ct),
+            showErrorSnackbar: false);
+        var incomeId = createdResult.Value;
+
+        Render<MudPopoverProvider>();
+        var cut = Render<FixedIncomesPage>();
+
+        // Verify confirmation date picker enforces MinDate (tracking start) and MaxDate (Clock.Today)
+        await cut.Find($"[data-testid='confirm-fixed-income-{incomeId}']").ClickAsync();
+        var datePicker = cut.FindComponent<MudDatePicker>();
+        Assert.Equal(trackingStart.ToDateTime(TimeOnly.MinValue), datePicker.Instance.GetState(x => x.MinDate));
+        Assert.Equal(Clock.Today.ToDateTime(TimeOnly.MinValue), datePicker.Instance.GetState(x => x.MaxDate));
+
+        // Open edit panel and attempt frozen past EffectiveFrom (Oct 2026 while today is Nov 2026)
+        await cut.Find($"[data-testid='edit-fixed-income-{incomeId}']").ClickAsync();
+        cut.Find("input[data-testid='edit-fixed-income-description-input']").Input("Salário Tentativa");
+        cut.Find("input[data-testid='edit-fixed-income-amount-input']").Change("5.500,00");
+        cut.Find("input[data-testid='edit-fixed-income-effective-month-input']").Change("10");
+        await cut.Find("[data-testid='save-fixed-income-update']").ClickAsync();
+
+        // Failed mutation: pt-BR error shown, edit panel stays open, table stays intact, entity untouched
+        Assert.Contains(Snackbar.ShownSnackbars, s =>
+            s.Severity == Severity.Warning
+            && s.Message is not null
+            && s.Message.Contains("já estão fechados", StringComparison.OrdinalIgnoreCase));
+        Assert.NotEmpty(cut.FindAll("[data-testid='edit-fixed-income-panel']"));
+        Assert.NotEmpty(cut.FindAll($"[data-testid='fixed-income-status-{incomeId}']"));
+
+        var untouched = (await FixedIncomes.GetByIdAsync(incomeId))!;
+        Assert.Equal("Salário", untouched.Description);
+        Assert.Equal(Money.FromDecimal(5000m), untouched.GetExpectedAmountFor(YearMonth.Of(2026, 10)));
+
+        // Override EffectiveFrom to Dec 2026 -> succeeds, preserves Nov = 5000 and sets Dec = 5500
+        cut.Find("input[data-testid='edit-fixed-income-effective-month-input']").Change("12");
+        await cut.Find("[data-testid='save-fixed-income-update']").ClickAsync();
+
+        Assert.Empty(cut.FindAll("[data-testid='edit-fixed-income-panel']"));
+        var updated = (await FixedIncomes.GetByIdAsync(incomeId))!;
+        Assert.Equal("Salário Tentativa", updated.Description);
+        Assert.Equal(Money.FromDecimal(5000m), updated.GetExpectedAmountFor(YearMonth.Of(2026, 11)));
+        Assert.Equal(Money.FromDecimal(5500m), updated.GetExpectedAmountFor(YearMonth.Of(2026, 12)));
+
+        // Deleting an income while its Edit panel is open closes the stale edit panel cleanly
+        await cut.Find($"[data-testid='edit-fixed-income-{incomeId}']").ClickAsync();
+        Assert.NotEmpty(cut.FindAll("[data-testid='edit-fixed-income-panel']"));
+        await cut.Find($"[data-testid='delete-fixed-income-{incomeId}']").ClickAsync();
+        await cut.Find($"[data-testid='confirm-delete-fixed-income-{incomeId}']").ClickAsync();
+        Assert.Empty(cut.FindAll("[data-testid='edit-fixed-income-panel']"));
         Assert.Empty(await FixedIncomes.GetByAccountAsync(accountId));
     }
 }

@@ -118,9 +118,9 @@ public sealed class GetMonthlyDashboardHandler
             directExpenses,
             fixedExpenses,
             purchases,
+            fixedIncomes,
             query.ConditionId,
-            query.HistoryMonths,
-            fixedIncomes);
+            query.HistoryMonths);
 
         var categoryNames = categories.ToDictionary(c => c.Id, c => c.Name);
 

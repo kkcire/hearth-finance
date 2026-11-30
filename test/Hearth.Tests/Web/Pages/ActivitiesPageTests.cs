@@ -51,6 +51,8 @@ public sealed class ActivitiesPageTests : WebTestBase
         var tableText = cut.Find("[data-testid='activities-table']").TextContent;
         Assert.Contains("Salário Nov", tableText);
         Assert.Contains("Aluguel Fixo", tableText);
+        Assert.Contains("Receita fixa", tableText);
+        Assert.DoesNotContain("FixedIncome", tableText);
         Assert.Contains("Padaria Central", tableText);
         Assert.Contains("Fibra Óptica", tableText);
         Assert.Contains("Monitor Ultrawide", tableText);

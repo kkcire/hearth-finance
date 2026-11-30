@@ -294,7 +294,7 @@ public sealed class GetMonthlyDashboardHandlerTests
 
         var salary = FixedIncome.Create(
             Guid.NewGuid(), account, YearMonth.Of(2026, 10), null, 5, Money.FromDecimal(4000m), "Salário Fixo");
-        salary.ChangeAmountFrom(YearMonth.Of(2026, 12), Money.FromDecimal(4400m));
+        salary.ChangeAmountFrom(YearMonth.Of(2026, 12), Money.FromDecimal(4400m), _clock.Today);
         salary.ConfirmReceipt(account, YearMonth.Of(2026, 11), new DateOnly(2026, 11, 5), Money.FromDecimal(4250m), _clock.Today);
         await _fixedIncomes.AddAsync(salary);
 

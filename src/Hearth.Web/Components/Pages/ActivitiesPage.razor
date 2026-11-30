@@ -296,6 +296,7 @@
     private static string FormatMovementType(string movementType) => movementType switch
     {
         ListActivitiesHandler.IncomeType => "Receita",
+        ListActivitiesHandler.FixedIncomeType => "Receita fixa",
         ListActivitiesHandler.DirectExpenseType => "Gasto direto",
         ListActivitiesHandler.FixedExpenseType => "Despesa fixa",
         ListActivitiesHandler.CardPurchaseType => "Cartão",

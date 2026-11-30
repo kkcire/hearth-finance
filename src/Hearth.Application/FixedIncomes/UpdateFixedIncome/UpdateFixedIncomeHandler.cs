@@ -2,6 +2,7 @@ using Hearth.Application.Abstractions;
 using Hearth.Application.Authorization;
 using Hearth.Application.Exceptions;
 using Hearth.Application.PurchaseConditions;
+using Hearth.Domain;
 using Hearth.Domain.Entities;
 using Hearth.Domain.ValueObjects;
 
@@ -48,6 +49,20 @@ public sealed class UpdateFixedIncomeHandler
                 nameof(command));
         }
 
+        if (!command.NewAmount.HasValue && command.EffectiveFromYear.HasValue)
+        {
+            throw new ArgumentException(
+                "EffectiveFromYear and EffectiveFromMonth cannot be provided without NewAmount.",
+                nameof(command));
+        }
+
+        Money? newAmount = command.NewAmount is { } rawAmount
+            ? Money.FromDecimal(rawAmount)
+            : null;
+        YearMonth? explicitEffectiveFrom = command.EffectiveFromYear.HasValue
+            ? YearMonth.Of(command.EffectiveFromYear.Value, command.EffectiveFromMonth!.Value)
+            : null;
+
         _accountAccess.GetRequiredUserId();
 
         var income = await _fixedIncomes.GetByIdAsync(command.FixedIncomeId, cancellationToken)
@@ -63,18 +78,29 @@ public sealed class UpdateFixedIncomeHandler
                 _conditions, account.OwnerUserId, targetConditionId, cancellationToken);
         }
 
-        income.UpdateDetails(command.Description, command.ExpectedDayOfMonth, targetConditionId);
-
-        if (command.NewAmount is { } rawAmount)
+        // Validate and apply details + optional amount change atomically so failures leave the entity untouched.
+        YearMonth? effectiveFrom = null;
+        if (newAmount.HasValue)
         {
-            var effectiveFrom = command.EffectiveFromYear.HasValue
-                ? YearMonth.Of(command.EffectiveFromYear.Value, command.EffectiveFromMonth!.Value)
-                : YearMonth.From(_clock.Today);
-
-            income.ChangeAmountFrom(effectiveFrom, Money.FromDecimal(rawAmount));
+            effectiveFrom = explicitEffectiveFrom
+                ?? ClampDefaultEffectiveMonth(income.StartMonth, _clock.Today);
         }
+
+        income.Update(
+            command.Description,
+            command.ExpectedDayOfMonth,
+            targetConditionId,
+            newAmount,
+            effectiveFrom,
+            _clock.Today);
 
         await _fixedIncomes.UpdateAsync(income, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+
+    private static YearMonth ClampDefaultEffectiveMonth(YearMonth startMonth, DateOnly today)
+    {
+        var firstOpen = FixedIncome.FirstOpenMonth(today);
+        return firstOpen > startMonth ? firstOpen : startMonth;
     }
 }

@@ -340,47 +340,17 @@ public sealed class ListActivitiesHandler
         YearMonth initialMonth,
         YearMonth currentMonth)
     {
-        var start = income.StartMonth < initialMonth ? initialMonth : income.StartMonth;
-
         var latestReceiptMonth = income.Receipts
             .Select(receipt => receipt.Month)
             .DefaultIfEmpty()
             .Max();
 
-        YearMonth end;
-        if (income.EndMonth is { } endMonth)
-        {
-            end = endMonth;
-        }
-        else
-        {
-            end = currentMonth;
-            if (start > end)
-            {
-                end = start;
-            }
-            if (latestReceiptMonth is not null && latestReceiptMonth > end)
-            {
-                end = latestReceiptMonth;
-            }
-        }
-
-        if (start > end)
-        {
-            yield break;
-        }
-
-        var cursor = start;
-        while (true)
-        {
-            yield return cursor;
-            if (cursor == end)
-            {
-                break;
-            }
-
-            cursor = cursor.AddMonths(1);
-        }
+        return EnumerateBoundedMonths(
+            income.StartMonth,
+            income.EndMonth,
+            latestReceiptMonth,
+            initialMonth,
+            currentMonth);
     }
 
     private static IEnumerable<YearMonth> EnumerateFixedExpenseMonths(
@@ -388,29 +358,40 @@ public sealed class ListActivitiesHandler
         YearMonth initialMonth,
         YearMonth currentMonth)
     {
-        var start = expense.StartMonth < initialMonth ? initialMonth : expense.StartMonth;
-
         var latestPaidMonth = expense.Payments.Keys
             .DefaultIfEmpty()
             .Max();
 
-        YearMonth end;
-        if (expense.EndMonth is { } endMonth)
+        return EnumerateBoundedMonths(
+            expense.StartMonth,
+            expense.EndMonth,
+            latestPaidMonth,
+            initialMonth,
+            currentMonth);
+    }
+
+    private static IEnumerable<YearMonth> EnumerateBoundedMonths(
+        YearMonth entityStartMonth,
+        YearMonth? entityEndMonth,
+        YearMonth? latestSettledMonth,
+        YearMonth initialMonth,
+        YearMonth currentMonth)
+    {
+        var start = entityStartMonth < initialMonth ? initialMonth : entityStartMonth;
+
+        var horizon = currentMonth;
+        if (start > horizon)
         {
-            end = endMonth;
+            horizon = start;
         }
-        else
+        if (latestSettledMonth is not null && latestSettledMonth > horizon)
         {
-            end = currentMonth;
-            if (start > end)
-            {
-                end = start;
-            }
-            if (latestPaidMonth is not null && latestPaidMonth > end)
-            {
-                end = latestPaidMonth;
-            }
+            horizon = latestSettledMonth;
         }
+
+        var end = entityEndMonth is { } endMonth && endMonth < horizon
+            ? endMonth
+            : horizon;
 
         if (start > end)
         {

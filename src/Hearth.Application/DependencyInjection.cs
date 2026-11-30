@@ -56,6 +56,7 @@ using Hearth.Application.Incomes.ListIncomes;
 using Hearth.Application.Incomes.RegisterIncome;
 using Hearth.Application.Incomes.UpdateIncome;
 using Hearth.Application.Invoices.GetInvoiceSummary;
+using Hearth.Application.Notifications.GetActiveNotifications;
 using Hearth.Application.PurchaseConditions.CreatePurchaseCondition;
 using Hearth.Application.PurchaseConditions.ListPurchaseConditions;
 using Hearth.Application.Reports.GetMonthlyDashboard;
@@ -157,6 +158,9 @@ public static class DependencyInjection
 
         // Activities
         services.AddScoped<ListActivitiesHandler>();
+
+        // Notifications (derived)
+        services.AddScoped<GetActiveNotificationsHandler>();
 
         return services;
     }

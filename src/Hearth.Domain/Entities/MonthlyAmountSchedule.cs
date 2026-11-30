@@ -82,7 +82,15 @@ internal static class MonthlyAmountSchedule
         YearMonth effectiveFrom,
         Money newAmount)
     {
-        history.RemoveAll(change => change.EffectiveFrom >= effectiveFrom);
+        history.RemoveAll(change => change.EffectiveFrom > effectiveFrom);
+
+        var existing = history.FirstOrDefault(change => change.EffectiveFrom == effectiveFrom);
+        if (existing is not null)
+        {
+            existing.UpdateAmount(newAmount);
+            return;
+        }
+
         history.Add(new AmountChange(effectiveFrom, newAmount));
     }
 
@@ -112,6 +120,29 @@ internal static class MonthlyAmountSchedule
         if (lastUnchangedMonth < YearMonth.Of(YearMonth.MaxYear, 12))
         {
             var firstChangedMonth = lastUnchangedMonth.AddMonths(1);
+
+            if (firstChangedMonth < FirstOpenMonth(today))
+            {
+                throw new DomainException(frozenMessage);
+            }
+        }
+
+        return true;
+    }
+
+    public static bool ValidateReactivate(
+        YearMonth? currentEndMonth,
+        DateOnly today,
+        string frozenMessage)
+    {
+        if (currentEndMonth is null)
+        {
+            return false;
+        }
+
+        if (currentEndMonth < YearMonth.Of(YearMonth.MaxYear, 12))
+        {
+            var firstChangedMonth = currentEndMonth.AddMonths(1);
 
             if (firstChangedMonth < FirstOpenMonth(today))
             {

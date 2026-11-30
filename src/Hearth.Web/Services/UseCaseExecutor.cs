@@ -24,6 +24,12 @@ public sealed class UseCaseExecutor
     private readonly ISnackbar _snackbar;
     private readonly ILogger<UseCaseExecutor> _logger;
 
+    /// <summary>
+    /// Raised whenever a mutating use case (identified by a non-empty success message) completes
+    /// successfully, allowing circuit-wide derived widgets such as the notification bell to refresh.
+    /// </summary>
+    public event Action? MutationSucceeded;
+
     public UseCaseExecutor(
         IServiceScopeFactory scopeFactory,
         AuthenticationStateProvider authenticationStateProvider,
@@ -61,6 +67,7 @@ public sealed class UseCaseExecutor
             if (!string.IsNullOrWhiteSpace(successMessage))
             {
                 _snackbar.Add(successMessage, Severity.Success);
+                MutationSucceeded?.Invoke();
             }
 
             return ExecutionResult<TResult>.Success(result);
@@ -155,6 +162,60 @@ public sealed class UseCaseExecutor
         }
     }
 
+    private static readonly (string Prefix, string PtBrMessage)[] BusinessMessageTranslations =
+    [
+        ("No entry can be registered before the tracking start date",
+            "A data informada não pode ser anterior ao início do acompanhamento da conta."),
+        ("No entry can be registered before the tracking start period",
+            "O período informado não pode ser anterior ao início do acompanhamento da conta."),
+        ("The account balance cannot be defined on a future date",
+            "Não é possível definir o saldo em uma data futura."),
+        ("The balance definition reason cannot exceed",
+            "O motivo não pode ultrapassar 200 caracteres."),
+        ("Monetary amounts support at most 2 decimal places",
+            "Informe um valor monetário com no máximo 2 casas decimais."),
+        ("The fixed income is not active in this month.",
+            "A receita fixa não está ativa neste mês."),
+        ("The effective month cannot be before the fixed income's start month.",
+            "O mês de vigência do reajuste não pode ser anterior ao mês de início da receita fixa."),
+        ("The fixed income has already ended before the effective month.",
+            "A receita fixa já foi encerrada antes do mês de vigência informado."),
+        ("Months that are already frozen cannot be changed.",
+            "Meses anteriores ao mês atual já estão fechados e não podem ser alterados."),
+        ("The end month cannot be before the start month.",
+            "O mês de término não pode ser anterior ao mês de início."),
+        ("The last month cannot be before the start month.",
+            "O mês de término não pode ser anterior ao mês de início."),
+        ("A month after the new end month already has a confirmed receipt. Revert the receipt first.",
+            "Existe um recebimento confirmado após o novo mês de término. Reverta o recebimento primeiro."),
+        ("A fixed income receipt cannot be confirmed on a future date.",
+            "Não é possível confirmar o recebimento em uma data futura."),
+        ("A receipt for this month is already confirmed. Revert it first.",
+            "O recebimento deste mês já foi confirmado. Reverta-o antes de confirmar novamente."),
+        ("The fixed income does not belong to this account.",
+            "A receita fixa não pertence à conta selecionada."),
+        ("The expected day of month must be between ",
+            "O dia previsto de recebimento deve estar entre 1 e 31."),
+        ("EffectiveFromYear and EffectiveFromMonth must either both be provided or both be null.",
+            "Informe o mês e o ano de vigência do reajuste juntos."),
+        ("EffectiveFromYear and EffectiveFromMonth cannot be provided without NewAmount.",
+            "Informe o novo valor para definir a vigência do reajuste."),
+        ("EndYear and EndMonth must either both be provided or both be null.",
+            "Informe o mês e o ano de término juntos."),
+        ("Both Year and Month must be provided together.",
+            "Informe o mês e o ano juntos."),
+        ("The income amount must be greater than zero.",
+            "O valor da receita deve ser maior que zero."),
+        ("The text must not exceed ",
+            "O texto informado excede o limite de caracteres permitido."),
+        ("An archived purchase condition cannot be used",
+            "Não é possível usar uma condição arquivada para novos lançamentos ou alterações."),
+        ("The month must be between 1 and 12.",
+            "O mês informado deve estar entre 1 e 12."),
+        ("The year must be between ",
+            "O ano informado é inválido."),
+    ];
+
     private static string TranslateBusinessMessage(string message)
     {
         if (string.IsNullOrWhiteSpace(message))
@@ -162,29 +223,12 @@ public sealed class UseCaseExecutor
             return UnexpectedErrorMessage;
         }
 
-        if (message.StartsWith("No entry can be registered before the tracking start date", StringComparison.Ordinal))
+        foreach (var (prefix, ptBrMessage) in BusinessMessageTranslations)
         {
-            return "A data informada não pode ser anterior ao início do acompanhamento da conta.";
-        }
-
-        if (message.StartsWith("No entry can be registered before the tracking start period", StringComparison.Ordinal))
-        {
-            return "O período informado não pode ser anterior ao início do acompanhamento da conta.";
-        }
-
-        if (message.StartsWith("The account balance cannot be defined on a future date", StringComparison.Ordinal))
-        {
-            return "Não é possível definir o saldo em uma data futura.";
-        }
-
-        if (message.StartsWith("The balance definition reason cannot exceed", StringComparison.Ordinal))
-        {
-            return "O motivo não pode ultrapassar 200 caracteres.";
-        }
-
-        if (message.StartsWith("Monetary amounts support at most 2 decimal places", StringComparison.Ordinal))
-        {
-            return "Informe um valor monetário com no máximo 2 casas decimais.";
+            if (message.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return ptBrMessage;
+            }
         }
 
         return message;

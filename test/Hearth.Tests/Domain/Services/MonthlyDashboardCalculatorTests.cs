@@ -46,7 +46,8 @@ public sealed class MonthlyDashboardCalculatorTests
             incomes: [realizedIncome, expectedIncome],
             directExpenses: [pastDirect, futureDirect],
             fixedExpenses: [paidFixed, unpaidFixed],
-            purchases: [purchase]);
+            purchases: [purchase],
+            fixedIncomes: []);
 
         // SALDO = 1000 + 500 - 200 - 100 - 120 = 1080.00
         Assert.Equal(Money.FromDecimal(1080m), snapshot.Balance.Balance);
@@ -70,7 +71,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var novSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, card,
-            [novIncome, decIncome], [decDirect], [fixedExpense], []);
+            [novIncome, decIncome], [decDirect], [fixedExpense], [], []);
 
         // Current month (Nov) isolated: 5000 - 500 = 4500 (does NOT add initialBalance 500)
         Assert.Equal(Money.FromDecimal(4500m), novSnapshot.CurrentMonthFlow.MonthlyResult);
@@ -125,7 +126,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var snapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, activeCard: null,
-            [income], [direct], [smallFixed], []);
+            [income], [direct], [smallFixed], [], []);
 
         Assert.Equal(BreakEvenStatus.BreakEvenWarning, snapshot.CurrentMonthFlow.BreakEvenStatus);
     }
@@ -151,7 +152,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var snapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 5), today, today, card,
-            [], [], [], [closedPurchase, openPurchase]);
+            [], [], [], [closedPurchase, openPurchase], []);
 
         // MUST surface closed unpaid June 5 invoice (R$ 2000) in CycleAmount, and July 5 (R$ 500) in FutureInstallmentsTotal!
         Assert.Equal(YearMonth.Of(2026, 6), snapshot.CurrentInvoice.BillingMonth);
@@ -177,7 +178,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var snapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 5), today, today, card,
-            [], [], [], [purchase]);
+            [], [], [], [purchase], []);
 
         Assert.Equal(Money.FromDecimal(1000m), snapshot.CurrentMonthFlow.CardInvoice);
         Assert.Equal(Money.FromDecimal(2000m), snapshot.Balance.Balance);
@@ -198,26 +199,31 @@ public sealed class MonthlyDashboardCalculatorTests
         // int.MaxValue historyMonths must NOT throw OutOfMemoryException
         var snapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, activeCard: null,
-            [], [], [], [], historyMonths: int.MaxValue);
+            [], [], [], [], [], historyMonths: int.MaxValue);
         Assert.Equal(2, snapshot.MonthlyResultHistory.Count);
+
+        // Null fixedIncomes rejected
+        Assert.Throws<ArgumentNullException>(() => MonthlyDashboardCalculator.Calculate(
+            account, YearMonth.Of(2026, 11), today, today, activeCard: null,
+            [], [], [], [], null!));
 
         // Future asOfDate rejected
         Assert.Throws<Hearth.Domain.Exceptions.DomainException>(() => MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today.AddDays(1), today, activeCard: null,
-            [], [], [], []));
+            [], [], [], [], []));
 
         // Foreign account card rejected
         var foreignCard = CreditCard.Create(Guid.NewGuid(), Guid.NewGuid(), Rule, "Outro", Money.FromDecimal(1000m));
         Assert.Throws<Hearth.Domain.Exceptions.DomainException>(() => MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, foreignCard,
-            [], [], [], []));
+            [], [], [], [], []));
 
         // Archived card rejected
         var archivedCard = CreditCard.Create(CardId, AccountId, Rule, "Arquivado", Money.FromDecimal(1000m));
         archivedCard.Archive();
         Assert.Throws<Hearth.Domain.Exceptions.DomainException>(() => MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, archivedCard,
-            [], [], [], []));
+            [], [], [], [], []));
     }
 
     [Fact]
@@ -228,7 +234,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var snapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, activeCard: null,
-            [], [], [], [], historyMonths: 6);
+            [], [], [], [], [], historyMonths: 6);
 
         // Must emit ONLY Oct and Nov 2026 — never 4 pre-account months before Oct 2026
         Assert.Equal(2, snapshot.MonthlyResultHistory.Count);
@@ -254,7 +260,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var novSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, card,
-            [], [], [], [purchase]);
+            [], [], [], [purchase], []);
 
         // Fatura Atual resolves to the open Dec 14 cycle (R$ 100,00) + R$ 200,00 future (Jan+Feb)
         Assert.Equal(YearMonth.Of(2026, 12), novSnapshot.CurrentInvoice.BillingMonth);
@@ -267,7 +273,7 @@ public sealed class MonthlyDashboardCalculatorTests
         // When viewing a non-current month (e.g. Oct 2026), it stays anchored on selectedMonth (Oct 2026)
         var octSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 10), today, today, card,
-            [], [], [], [purchase]);
+            [], [], [], [purchase], []);
         Assert.Equal(YearMonth.Of(2026, 10), octSnapshot.CurrentInvoice.BillingMonth);
         Assert.Equal(InvoiceStatus.Paid, octSnapshot.CurrentInvoice.Status);
     }
@@ -292,7 +298,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var novSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, card,
-            [novIncome], [], [], [purchase]);
+            [novIncome], [], [], [purchase], []);
 
         // SALDO = Day-1 InitialBalance (2300) + Nov 5 income (1000) - Nov 14 installment (150) = 3150
         Assert.Equal(Money.FromDecimal(2300m), novSnapshot.Balance.InitialBalance);
@@ -314,7 +320,7 @@ public sealed class MonthlyDashboardCalculatorTests
         // Querying a month prior to TrackingStartPeriod yields empty history and zero flow
         var preStartSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 10), today, today, card,
-            [novIncome], [], [], [purchase]);
+            [novIncome], [], [], [purchase], []);
         Assert.Empty(preStartSnapshot.MonthlyResultHistory);
         Assert.Equal(Money.Zero, preStartSnapshot.CurrentMonthFlow.CardInvoice);
     }
@@ -327,7 +333,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var minSnapshot = MonthlyDashboardCalculator.Calculate(
             minAccount, YearMonth.Of(YearMonth.MinYear, 1), minDate, minDate, activeCard: null,
-            [], [], [], [], historyMonths: 6);
+            [], [], [], [], [], historyMonths: 6);
         Assert.Single(minSnapshot.MonthlyResultHistory);
 
         var maxDate = new DateOnly(YearMonth.MaxYear, 12, 15);
@@ -335,7 +341,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var maxSnapshot = MonthlyDashboardCalculator.Calculate(
             maxAccount, YearMonth.Of(YearMonth.MaxYear, 12), maxDate, maxDate, activeCard: null,
-            [], [], [], [], historyMonths: 6);
+            [], [], [], [], [], historyMonths: 6);
         Assert.Null(maxSnapshot.NextMonthEstimate);
     }
 
@@ -377,7 +383,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var allSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 12), today, today, card,
-            [], [], [], [ownPurchase, othersPurchase], conditionId: null);
+            [], [], [], [ownPurchase, othersPurchase], [], conditionId: null);
 
         Assert.Equal(Money.FromDecimal(350m), allSnapshot.CurrentInvoice.CycleAmount);
         Assert.Equal(new DateOnly(2026, 12, 14), allSnapshot.CurrentInvoice.DueDate);
@@ -385,7 +391,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var ownOnlySnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 12), today, today, card,
-            [], [], [], [ownPurchase, othersPurchase], conditionId: SystemPurchaseConditions.OwnId);
+            [], [], [], [ownPurchase, othersPurchase], [], conditionId: SystemPurchaseConditions.OwnId);
 
         Assert.Equal(Money.FromDecimal(100m), ownOnlySnapshot.CurrentInvoice.CycleAmount);
         Assert.Equal(Money.FromDecimal(200m), ownOnlySnapshot.CurrentInvoice.FutureInstallmentsTotal);
@@ -417,7 +423,7 @@ public sealed class MonthlyDashboardCalculatorTests
 
         var novSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, card,
-            [novIncome], [], [], purchases);
+            [novIncome], [], [], purchases, []);
 
         // Entry-month (Nov 2026) paid invoice MUST sum inst 8 (240.00) + inst 5 (74.82) = 314.82 across all metrics
         var expectedNovInvoice = Money.FromDecimal(314.82m);
@@ -470,7 +476,7 @@ public sealed class MonthlyDashboardCalculatorTests
         // Receita = 2950, OwnMonthlyIncome = 2000, Despesa = 1250, Resultado = 1700, Taxa = (1700 / 2000) * 100 = 85.0% (NOT 57.6%)
         var allSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, card,
-            [ownIncome, paiReimbursement], [ownExpense], [], [paiCardExpense], conditionId: null);
+            [ownIncome, paiReimbursement], [ownExpense], [], [paiCardExpense], [], conditionId: null);
 
         Assert.Equal(Money.FromDecimal(2950m), allSnapshot.CurrentMonthFlow.MonthlyIncome);
         Assert.Equal(Money.FromDecimal(2000m), allSnapshot.CurrentMonthFlow.OwnMonthlyIncome);
@@ -483,7 +489,7 @@ public sealed class MonthlyDashboardCalculatorTests
         // Receita = 2000, OwnMonthlyIncome = 2000, Despesa = 300, Resultado = 1700, Taxa = 85.0% (no phantom +2650 surplus!)
         var ownSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, card,
-            [ownIncome, paiReimbursement], [ownExpense], [], [paiCardExpense], conditionId: SystemPurchaseConditions.OwnId);
+            [ownIncome, paiReimbursement], [ownExpense], [], [paiCardExpense], [], conditionId: SystemPurchaseConditions.OwnId);
 
         Assert.Equal(Money.FromDecimal(2000m), ownSnapshot.CurrentMonthFlow.MonthlyIncome);
         Assert.Equal(Money.FromDecimal(2000m), ownSnapshot.CurrentMonthFlow.OwnMonthlyIncome);
@@ -495,7 +501,7 @@ public sealed class MonthlyDashboardCalculatorTests
         // Under "Pai" (conditionId = paiId): OwnMonthlyIncome == 0 -> SavingsRatePercentage == 0m
         var paiSnapshot = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, card,
-            [ownIncome, paiReimbursement], [ownExpense], [], [paiCardExpense], conditionId: paiId);
+            [ownIncome, paiReimbursement], [ownExpense], [], [paiCardExpense], [], conditionId: paiId);
 
         Assert.Equal(Money.FromDecimal(950m), paiSnapshot.CurrentMonthFlow.MonthlyIncome);
         Assert.Equal(Money.Zero, paiSnapshot.CurrentMonthFlow.OwnMonthlyIncome);
@@ -561,7 +567,8 @@ public sealed class MonthlyDashboardCalculatorTests
             incomes: [novPaidIncome, novPendingIncome, decPendingIncome, decBonusIncome],
             directExpenses: [novPaidDirect, novFutureDirect],
             fixedExpenses: [novPaidFixed, recurringFixed, decEarlyFixed],
-            purchases: [purchase]);
+            purchases: [purchase],
+            fixedIncomes: []);
 
         var next = snapshot.NextMonthEstimate;
         Assert.NotNull(next);
@@ -582,21 +589,21 @@ public sealed class MonthlyDashboardCalculatorTests
         // Current month with condition filter -> ProjectedOpeningBalance/EndingBalance are null
         var filteredCurrent = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 11), today, today, activeCard: null,
-            [decIncome], [], [], [], conditionId: SystemPurchaseConditions.OwnId);
+            [decIncome], [], [], [], [], conditionId: SystemPurchaseConditions.OwnId);
         Assert.Null(filteredCurrent.NextMonthEstimate!.ProjectedOpeningBalance);
         Assert.Null(filteredCurrent.NextMonthEstimate.ProjectedEndingBalance);
 
         // Future month (Dec -> Jan) -> null (only calculated from current calendar month)
         var futureMonth = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 12), today, today, activeCard: null,
-            [decIncome], [], [], []);
+            [decIncome], [], [], [], []);
         Assert.Null(futureMonth.NextMonthEstimate!.ProjectedOpeningBalance);
         Assert.Null(futureMonth.NextMonthEstimate.ProjectedEndingBalance);
 
         // Past month (Oct -> Nov) -> null
         var pastMonth = MonthlyDashboardCalculator.Calculate(
             account, YearMonth.Of(2026, 10), today, today, activeCard: null,
-            [decIncome], [], [], []);
+            [decIncome], [], [], [], []);
         Assert.Null(pastMonth.NextMonthEstimate!.ProjectedOpeningBalance);
         Assert.Null(pastMonth.NextMonthEstimate.ProjectedEndingBalance);
     }
@@ -611,7 +618,7 @@ public sealed class MonthlyDashboardCalculatorTests
         // Nov confirmed with R$ 300 bonus -> actual 4300 received on Nov 5.
         var salary = FixedIncome.Create(
             Guid.NewGuid(), account, YearMonth.Of(2026, 10), null, 5, Money.FromDecimal(4000m), "Salário");
-        salary.ChangeAmountFrom(YearMonth.Of(2026, 12), Money.FromDecimal(4500m));
+        salary.ChangeAmountFrom(YearMonth.Of(2026, 12), Money.FromDecimal(4500m), today);
         salary.ConfirmReceipt(account, YearMonth.Of(2026, 11), new DateOnly(2026, 11, 5), Money.FromDecimal(4300m), today);
 
         // Rental income: 1000/mo, NOT yet confirmed in Nov -> pending in Nov, projected in Dec.

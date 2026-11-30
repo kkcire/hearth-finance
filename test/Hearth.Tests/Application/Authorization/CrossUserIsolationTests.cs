@@ -52,6 +52,7 @@ using Hearth.Application.Incomes.RegisterIncome;
 using Hearth.Application.Incomes.UpdateIncome;
 using Hearth.Application.Activities.ListActivities;
 using Hearth.Application.Invoices.GetInvoiceSummary;
+using Hearth.Application.Notifications.GetActiveNotifications;
 using Hearth.Application.PurchaseConditions.ListPurchaseConditions;
 using Hearth.Application.Reports.GetMonthlyDashboard;
 using Hearth.Domain;
@@ -187,7 +188,7 @@ public sealed class CrossUserIsolationTests
         await Assert.ThrowsAsync<NotFoundException>(() => new CreateFixedIncomeHandler(userBGuard, _fixedIncomes, _conditions, _unitOfWork).ExecuteAsync(new CreateFixedIncomeCommand(account.Id, 2026, 11, null, null, 5, 100m, "Hack")));
         await Assert.ThrowsAsync<NotFoundException>(() => new ListFixedIncomesHandler(userBGuard, _fixedIncomes, _conditions, _clock).ExecuteAsync(new ListFixedIncomesQuery(account.Id, 2026, 11)));
         await Assert.ThrowsAsync<NotFoundException>(() => new UpdateFixedIncomeHandler(userBGuard, _fixedIncomes, _conditions, _clock, _unitOfWork).ExecuteAsync(new UpdateFixedIncomeCommand(fixedIncome.Id, "Hack", 5)));
-        await Assert.ThrowsAsync<NotFoundException>(() => new StopFixedIncomeHandler(userBGuard, _fixedIncomes, _unitOfWork).ExecuteAsync(new StopFixedIncomeCommand(fixedIncome.Id, 2026, 12)));
+        await Assert.ThrowsAsync<NotFoundException>(() => new StopFixedIncomeHandler(userBGuard, _fixedIncomes, _clock, _unitOfWork).ExecuteAsync(new StopFixedIncomeCommand(fixedIncome.Id, 2026, 12)));
         await Assert.ThrowsAsync<NotFoundException>(() => new ConfirmFixedIncomeReceiptHandler(userBGuard, _fixedIncomes, _clock, _unitOfWork).ExecuteAsync(new ConfirmFixedIncomeReceiptCommand(fixedIncome.Id, 2026, 11, new DateOnly(2026, 11, 5), 100m)));
         await Assert.ThrowsAsync<NotFoundException>(() => new RevertFixedIncomeReceiptHandler(userBGuard, _fixedIncomes, _unitOfWork).ExecuteAsync(new RevertFixedIncomeReceiptCommand(fixedIncome.Id, 2026, 11)));
         await Assert.ThrowsAsync<NotFoundException>(() => new DeleteFixedIncomeHandler(userBGuard, _fixedIncomes, _unitOfWork).ExecuteAsync(new DeleteFixedIncomeCommand(fixedIncome.Id)));
@@ -195,9 +196,10 @@ public sealed class CrossUserIsolationTests
         // Invoices (derived summary)
         await Assert.ThrowsAsync<NotFoundException>(() => new GetInvoiceSummaryHandler(userBGuard, _creditCards, _purchases, _clock).ExecuteAsync(new GetInvoiceSummaryQuery(account.Id, 2026, 11)));
 
-        // Reports & Activities
+        // Reports, Activities & Notifications
         await Assert.ThrowsAsync<NotFoundException>(() => new GetMonthlyDashboardHandler(userBGuard, _creditCards, _categories, _budgets, _incomes, _fixedIncomes, _directExpenses, _fixedExpenses, _purchases, _clock).ExecuteAsync(new GetMonthlyDashboardQuery(account.Id, YearMonth.Of(2026, 11))));
         await Assert.ThrowsAsync<NotFoundException>(() => new ListActivitiesHandler(userBGuard, _categories, _incomes, _fixedIncomes, _directExpenses, _fixedExpenses, _purchases, _clock).ExecuteAsync(new ListActivitiesQuery(account.Id, 2026, 11)));
+        await Assert.ThrowsAsync<NotFoundException>(() => new GetActiveNotificationsHandler(userBGuard, _fixedIncomes, _fixedExpenses, _directExpenses, _creditCards, _purchases, _budgets, _categories, _clock).ExecuteAsync(new GetActiveNotificationsQuery(account.Id)));
 
         // Nothing was mutated
         Assert.Equal(0, _unitOfWork.SaveChangesCount);

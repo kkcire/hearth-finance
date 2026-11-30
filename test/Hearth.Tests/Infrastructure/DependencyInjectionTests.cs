@@ -24,6 +24,8 @@ public class DependencyInjectionTests
         Assert.Equal(ServiceLifetime.Scoped, services.Single(s => s.ServiceType == typeof(HearthDbContext)).Lifetime);
         Assert.Equal(ServiceLifetime.Scoped, services.Single(s => s.ServiceType == typeof(IUnitOfWork)).Lifetime);
         Assert.Equal(ServiceLifetime.Scoped, services.Single(s => s.ServiceType == typeof(IUserRepository)).Lifetime);
+        Assert.Equal(ServiceLifetime.Scoped, services.Single(s => s.ServiceType == typeof(IFixedIncomeRepository)).Lifetime);
+        Assert.Equal(ServiceLifetime.Scoped, services.Single(s => s.ServiceType == typeof(IPurchaseConditionRepository)).Lifetime);
 
         using var scope = provider.CreateScope();
         var scoped = scope.ServiceProvider;
@@ -38,6 +40,8 @@ public class DependencyInjectionTests
         Assert.NotNull(scoped.GetRequiredService<ICategoryBudgetRepository>());
         Assert.NotNull(scoped.GetRequiredService<IDirectExpenseRepository>());
         Assert.NotNull(scoped.GetRequiredService<IFixedExpenseRepository>());
+        Assert.NotNull(scoped.GetRequiredService<IFixedIncomeRepository>());
+        Assert.NotNull(scoped.GetRequiredService<IPurchaseConditionRepository>());
         Assert.NotNull(scoped.GetRequiredService<ICreditCardRepository>());
         Assert.NotNull(scoped.GetRequiredService<ICreditCardPurchaseRepository>());
         Assert.NotNull(scoped.GetRequiredService<IIncomeRepository>());

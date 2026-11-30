@@ -83,6 +83,30 @@ public sealed class UseCaseExecutorTests : WebTestBase
             item.Severity == Severity.Warning && item.Message == "Business rule violated.");
     }
 
+    [Theory]
+    [InlineData("A fixed income receipt cannot be confirmed on a future date.", "data futura")]
+    [InlineData("Months that are already frozen cannot be changed.", "já estão fechados")]
+    [InlineData("The effective month cannot be before the fixed income's start month.", "mês de início")]
+    [InlineData("The fixed income has already ended before the effective month.", "já foi encerrada")]
+    [InlineData("A month after the new end month already has a confirmed receipt. Revert the receipt first.", "recebimento confirmado")]
+    [InlineData("The end month cannot be before the start month.", "mês de término")]
+    [InlineData("The fixed income is not active in this month.", "não está ativa")]
+    [InlineData("A receipt for this month is already confirmed. Revert it first.", "já foi confirmado")]
+    public async Task ExecuteAsync_TranslatesFixedIncomeDomainMessagesToPtBr(
+        string englishMessage,
+        string expectedPtBrFragment)
+    {
+        Services.AddScoped<ThrowingHandler>();
+
+        var result = await Executor.ExecuteAsync<ThrowingHandler>(
+            (handler, _) => handler.ThrowCustomDomainAsync(englishMessage));
+
+        Assert.False(result.IsSuccess);
+        Assert.True(result.IsBusinessError);
+        Assert.NotEqual(englishMessage, result.ErrorMessage);
+        Assert.Contains(expectedPtBrFragment, result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task ExecuteAsync_WhenUnexpectedExceptionThrown_ReturnsGenericFailureWithoutCrashing()
     {
@@ -154,6 +178,9 @@ public sealed class UseCaseExecutorTests : WebTestBase
     {
         public Task ThrowDomainAsync() =>
             throw new DomainException("Business rule violated.");
+
+        public Task ThrowCustomDomainAsync(string message) =>
+            throw new DomainException(message);
 
         public Task ThrowUnexpectedAsync() =>
             throw new InvalidOperationException("Database socket closed.");

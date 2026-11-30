@@ -1,0 +1,229 @@
+@implements IDisposable
+@inject AccountContext AccountContext
+@inject UseCaseExecutor Executor
+@inject NavigationManager Navigation
+@using Hearth.Application.Notifications.GetActiveNotifications
+@using Hearth.Domain.ValueObjects
+
+<div class="hearth-notifications-anchor" data-testid="notification-bell-root">
+    <MudBadge Content="@_notifications.Count"
+              Visible="@(_notifications.Count > 0)"
+              Color="@BadgeColor"
+              Overlap="true"
+              Bordered="true"
+              Class="hearth-bell-badge"
+              data-testid="notifications-badge">
+        <MudIconButton Icon="@Icons.Material.Outlined.Notifications"
+                       Color="Color.Inherit"
+                       Size="Size.Medium"
+                       Class="hearth-bell-btn"
+                       aria-label="@BellAriaLabel"
+                       aria-expanded="@(_open ? "true" : "false")"
+                       title="Notificações"
+                       OnClick="TogglePopoverAsync"
+                       data-testid="navbar-notifications-button" />
+    </MudBadge>
+
+    <MudOverlay Visible="_open"
+                AutoClose="true"
+                OnClosed="ClosePopover"
+                ZIndex="1299"
+                DarkBackground="false" />
+
+    <MudPopover Open="_open"
+                AnchorOrigin="Origin.BottomRight"
+                TransformOrigin="Origin.TopRight"
+                Elevation="8"
+                Class="hearth-notifications-popover"
+                data-testid="notifications-popover">
+        <div class="hearth-notifications-panel" role="region" aria-label="Central de notificações">
+            <div class="hearth-notifications-head">
+                <span class="hearth-notifications-title">Notificações</span>
+                @if (_notifications.Count > 0)
+                {
+                    <span class="hearth-notifications-count hearth-money" data-testid="notifications-count-pill">
+                        @_notifications.Count @(_notifications.Count == 1 ? "pendência" : "pendências")
+                    </span>
+                }
+            </div>
+
+            @if (_notifications.Count == 0)
+            {
+                <div class="hearth-notifications-empty" data-testid="notifications-empty-state">
+                    <MudIcon Icon="@Icons.Material.Outlined.CheckCircle" Size="Size.Medium" Class="hearth-notifications-empty-icon" />
+                    <p class="hearth-notifications-empty-text">Tudo em dia — nenhuma pendência no momento.</p>
+                </div>
+            }
+            else
+            {
+                <ul class="hearth-notifications-list" data-testid="notifications-list">
+                    @foreach (var item in _notifications)
+                    {
+                        <li>
+                            <button type="button"
+                                    class="hearth-notification-item @SeverityClass(item.Severity)"
+                                    @onclick="() => NavigateToAlert(item)"
+                                    data-testid="notification-item"
+                                    data-severity="@item.Severity.ToString().ToLowerInvariant()">
+                                <span class="hearth-notification-icon @SeverityClass(item.Severity)" aria-hidden="true">
+                                    <MudIcon Icon="@SeverityIcon(item.Severity)" Size="Size.Small" />
+                                </span>
+                                <span class="hearth-notification-body">
+                                    <span class="hearth-notification-title">@item.Title</span>
+                                    <span class="hearth-notification-desc">@item.Description</span>
+                                </span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </MudPopover>
+</div>
+
+@code
+{
+    private readonly CancellationTokenSource _disposeCts = new();
+    private IReadOnlyList<ActiveNotificationDto> _notifications = [];
+    private bool _open;
+    private bool _disposed;
+    private int _loadVersion;
+
+    private Color BadgeColor =>
+        _notifications.Any(n => n.Severity == NotificationSeverity.Danger)
+            ? Color.Error
+            : _notifications.Any(n => n.Severity == NotificationSeverity.Warning)
+                ? Color.Warning
+                : Color.Info;
+
+    private string BellAriaLabel =>
+        _notifications.Count > 0
+            ? $"Notificações ({_notifications.Count} pendentes)"
+            : "Notificações";
+
+    protected override async Task OnInitializedAsync()
+    {
+        AccountContext.Changed += HandleStateInvalidated;
+        Navigation.LocationChanged += HandleLocationChanged;
+        Executor.MutationSucceeded += HandleStateInvalidated;
+
+        await RefreshAsync();
+    }
+
+    private async Task TogglePopoverAsync()
+    {
+        _open = !_open;
+        if (_open)
+        {
+            await RefreshAsync();
+        }
+    }
+
+    private void ClosePopover() =>
+        _open = false;
+
+    private void NavigateToAlert(ActiveNotificationDto item)
+    {
+        _open = false;
+        Navigation.NavigateTo(item.TargetUrl);
+    }
+
+    private void HandleStateInvalidated()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            await RefreshAsync();
+            if (!_disposed)
+            {
+                StateHasChanged();
+            }
+        });
+    }
+
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            _open = false;
+            await RefreshAsync();
+            if (!_disposed)
+            {
+                StateHasChanged();
+            }
+        });
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var version = Interlocked.Increment(ref _loadVersion);
+        var accountId = AccountContext.CurrentAccountId;
+        if (!accountId.HasValue)
+        {
+            _notifications = [];
+            return;
+        }
+
+        try
+        {
+            var result = await Executor.ExecuteAsync<GetActiveNotificationsHandler, IReadOnlyList<ActiveNotificationDto>>(
+                (handler, ct) => handler.ExecuteAsync(new GetActiveNotificationsQuery(accountId.Value), ct),
+                showErrorSnackbar: false,
+                cancellationToken: _disposeCts.Token);
+
+            if (!_disposed && version == _loadVersion && result.IsSuccess && result.Value is not null)
+            {
+                _notifications = result.Value;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on component disposal.
+        }
+    }
+
+    private static string SeverityClass(NotificationSeverity severity) =>
+        severity switch
+        {
+            NotificationSeverity.Danger => "is-danger",
+            NotificationSeverity.Warning => "is-warning",
+            _ => "is-info",
+        };
+
+    private static string SeverityIcon(NotificationSeverity severity) =>
+        severity switch
+        {
+            NotificationSeverity.Danger => Icons.Material.Filled.ErrorOutline,
+            NotificationSeverity.Warning => Icons.Material.Filled.WarningAmber,
+            _ => Icons.Material.Outlined.Info,
+        };
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        AccountContext.Changed -= HandleStateInvalidated;
+        Navigation.LocationChanged -= HandleLocationChanged;
+        Executor.MutationSucceeded -= HandleStateInvalidated;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

@@ -31,9 +31,9 @@ public static class MonthlyDashboardCalculator
         IEnumerable<DirectExpense> directExpenses,
         IEnumerable<FixedExpense> fixedExpenses,
         IEnumerable<CreditCardPurchase> purchases,
+        IReadOnlyList<FixedIncome> fixedIncomes,
         Guid? conditionId = null,
-        int historyMonths = DefaultHistoryMonths,
-        IEnumerable<FixedIncome>? fixedIncomes = null)
+        int historyMonths = DefaultHistoryMonths)
     {
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(selectedMonth);
@@ -41,6 +41,7 @@ public static class MonthlyDashboardCalculator
         ArgumentNullException.ThrowIfNull(directExpenses);
         ArgumentNullException.ThrowIfNull(fixedExpenses);
         ArgumentNullException.ThrowIfNull(purchases);
+        ArgumentNullException.ThrowIfNull(fixedIncomes);
         DomainValidation.EnsureOptionalNotEmpty(conditionId, nameof(conditionId), "condition id");
 
         if (historyMonths < 1)
@@ -67,9 +68,7 @@ public static class MonthlyDashboardCalculator
         var clampedHistoryMonths = Math.Min(historyMonths, MaxHistoryMonths);
 
         var accountIncomes = incomes.Where(i => i.AccountId == account.Id).ToList();
-        var accountFixedIncomes = fixedIncomes is null
-            ? []
-            : fixedIncomes.Where(i => i.AccountId == account.Id).ToList();
+        var accountFixedIncomes = fixedIncomes.Where(i => i.AccountId == account.Id).ToList();
         var accountDirect = directExpenses.Where(d => d.AccountId == account.Id).ToList();
         var accountFixed = fixedExpenses.Where(f => f.AccountId == account.Id).ToList();
         var accountPurchases = purchases.Where(p => p.AccountId == account.Id).ToList();
@@ -104,8 +103,8 @@ public static class MonthlyDashboardCalculator
             accountDirect,
             accountFixed,
             accountPurchases,
-            conditionId,
-            accountFixedIncomes);
+            accountFixedIncomes,
+            conditionId);
 
         // 4. Recent months isolated history ending at selectedMonth (clamped to account.TrackingStartPeriod)
         var history = BuildHistoryWindow(
@@ -117,8 +116,8 @@ public static class MonthlyDashboardCalculator
             accountDirect,
             accountFixed,
             accountPurchases,
-            conditionId,
-            accountFixedIncomes);
+            accountFixedIncomes,
+            conditionId);
 
         // 5. Next-month estimate (M + 1; null at 9999-12). Carries projected cash balance only
         // when viewing the current calendar month without a condition filter.
@@ -143,9 +142,9 @@ public static class MonthlyDashboardCalculator
             accountDirect,
             accountFixed,
             accountPurchases,
+            accountFixedIncomes,
             conditionId,
-            realBalanceToday,
-            accountFixedIncomes);
+            realBalanceToday);
 
         return new MonthlyDashboardSnapshot(
             balance,
@@ -287,8 +286,8 @@ public static class MonthlyDashboardCalculator
         IReadOnlyCollection<DirectExpense> accountDirect,
         IReadOnlyCollection<FixedExpense> accountFixed,
         IReadOnlyCollection<CreditCardPurchase> accountPurchases,
-        Guid? conditionId,
-        IReadOnlyCollection<FixedIncome>? accountFixedIncomes = null)
+        IReadOnlyList<FixedIncome> accountFixedIncomes,
+        Guid? conditionId = null)
     {
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(month);
@@ -296,6 +295,7 @@ public static class MonthlyDashboardCalculator
         ArgumentNullException.ThrowIfNull(accountDirect);
         ArgumentNullException.ThrowIfNull(accountFixed);
         ArgumentNullException.ThrowIfNull(accountPurchases);
+        ArgumentNullException.ThrowIfNull(accountFixedIncomes);
 
         var isProjection = month >= currentCalendarMonth;
 
@@ -377,9 +377,9 @@ public static class MonthlyDashboardCalculator
         IReadOnlyCollection<DirectExpense> accountDirect,
         IReadOnlyCollection<FixedExpense> accountFixed,
         IReadOnlyCollection<CreditCardPurchase> accountPurchases,
-        Guid? conditionId,
-        Money? realBalanceToday = null,
-        IReadOnlyCollection<FixedIncome>? accountFixedIncomes = null)
+        IReadOnlyList<FixedIncome> accountFixedIncomes,
+        Guid? conditionId = null,
+        Money? realBalanceToday = null)
     {
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(selectedMonth);
@@ -387,6 +387,7 @@ public static class MonthlyDashboardCalculator
         ArgumentNullException.ThrowIfNull(accountDirect);
         ArgumentNullException.ThrowIfNull(accountFixed);
         ArgumentNullException.ThrowIfNull(accountPurchases);
+        ArgumentNullException.ThrowIfNull(accountFixedIncomes);
 
         if (selectedMonth.Year == YearMonth.MaxYear && selectedMonth.Month == 12)
         {
@@ -506,7 +507,7 @@ public static class MonthlyDashboardCalculator
         IReadOnlyCollection<DirectExpense> accountDirect,
         IReadOnlyCollection<FixedExpense> accountFixed,
         IReadOnlyCollection<CreditCardPurchase> accountPurchases,
-        IReadOnlyCollection<FixedIncome>? accountFixedIncomes)
+        IReadOnlyList<FixedIncome> accountFixedIncomes)
     {
         if (!account.CanRegisterInMonth(currentMonth))
         {
@@ -554,10 +555,10 @@ public static class MonthlyDashboardCalculator
     private static (Money Total, Money OwnTotal) SumEffectiveFixedIncomesForMonth(
         Account account,
         YearMonth month,
-        IReadOnlyCollection<FixedIncome>? accountFixedIncomes,
+        IReadOnlyList<FixedIncome> accountFixedIncomes,
         Guid? conditionId)
     {
-        if (accountFixedIncomes is null || accountFixedIncomes.Count == 0)
+        if (accountFixedIncomes.Count == 0)
         {
             return (Money.Zero, Money.Zero);
         }
@@ -602,9 +603,9 @@ public static class MonthlyDashboardCalculator
         Account account,
         YearMonth month,
         DateOnly today,
-        IReadOnlyCollection<FixedIncome>? accountFixedIncomes)
+        IReadOnlyList<FixedIncome> accountFixedIncomes)
     {
-        if (accountFixedIncomes is null || accountFixedIncomes.Count == 0)
+        if (accountFixedIncomes.Count == 0)
         {
             return Money.Zero;
         }
@@ -646,8 +647,8 @@ public static class MonthlyDashboardCalculator
         IReadOnlyCollection<DirectExpense> accountDirect,
         IReadOnlyCollection<FixedExpense> accountFixed,
         IReadOnlyCollection<CreditCardPurchase> accountPurchases,
-        Guid? conditionId,
-        IReadOnlyCollection<FixedIncome>? accountFixedIncomes)
+        IReadOnlyList<FixedIncome> accountFixedIncomes,
+        Guid? conditionId)
     {
         var initialMonth = account.TrackingStartPeriod;
         if (selectedMonth < initialMonth)
@@ -670,8 +671,8 @@ public static class MonthlyDashboardCalculator
                 accountDirect,
                 accountFixed,
                 accountPurchases,
-                conditionId,
-                accountFixedIncomes));
+                accountFixedIncomes,
+                conditionId));
 
             if (month == selectedMonth)
             {

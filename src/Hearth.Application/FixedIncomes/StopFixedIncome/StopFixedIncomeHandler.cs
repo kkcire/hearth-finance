@@ -10,19 +10,23 @@ public sealed class StopFixedIncomeHandler
 {
     private readonly AccountAccessGuard _accountAccess;
     private readonly IFixedIncomeRepository _fixedIncomes;
+    private readonly IClock _clock;
     private readonly IUnitOfWork _unitOfWork;
 
     public StopFixedIncomeHandler(
         AccountAccessGuard accountAccess,
         IFixedIncomeRepository fixedIncomes,
+        IClock clock,
         IUnitOfWork unitOfWork)
     {
         ArgumentNullException.ThrowIfNull(accountAccess);
         ArgumentNullException.ThrowIfNull(fixedIncomes);
+        ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(unitOfWork);
 
         _accountAccess = accountAccess;
         _fixedIncomes = fixedIncomes;
+        _clock = clock;
         _unitOfWork = unitOfWork;
     }
 
@@ -45,16 +49,14 @@ public sealed class StopFixedIncomeHandler
         _ = await _accountAccess.EnsureCanAccessEntityAsync(
             income.AccountId, nameof(FixedIncome), income.Id, cancellationToken);
 
-        if (command.EndYear.HasValue)
-        {
-            income.StopAt(YearMonth.Of(command.EndYear.Value, command.EndMonth!.Value));
-        }
-        else
-        {
-            income.Reactivate();
-        }
+        var changed = command.EndYear.HasValue
+            ? income.StopAt(YearMonth.Of(command.EndYear.Value, command.EndMonth!.Value), _clock.Today)
+            : income.Reactivate(_clock.Today);
 
-        await _fixedIncomes.UpdateAsync(income, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        if (changed)
+        {
+            await _fixedIncomes.UpdateAsync(income, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
     }
 }

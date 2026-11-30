@@ -18,13 +18,14 @@ public static class RealBalanceCalculator
         IEnumerable<DirectExpense> directExpenses,
         IEnumerable<FixedExpense> fixedExpenses,
         IEnumerable<CreditCardPurchase> purchases,
-        IEnumerable<FixedIncome>? fixedIncomes = null)
+        IReadOnlyList<FixedIncome> fixedIncomes)
     {
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(incomes);
         ArgumentNullException.ThrowIfNull(directExpenses);
         ArgumentNullException.ThrowIfNull(fixedExpenses);
         ArgumentNullException.ThrowIfNull(purchases);
+        ArgumentNullException.ThrowIfNull(fixedIncomes);
 
         var receivedOneOffIncomes = Money.Sum(
             incomes
@@ -33,14 +34,12 @@ public static class RealBalanceCalculator
                                  && income.IsReceivedOn(until))
                 .Select(income => income.Amount));
 
-        var receivedFixedIncomes = fixedIncomes is null
-            ? Money.Zero
-            : Money.Sum(
-                fixedIncomes
-                    .Where(income => income.AccountId == account.Id)
-                    .SelectMany(income => income.GetReceiptEntries())
-                    .Where(receipt => CountsIn(account, receipt.ReceivedOn, until))
-                    .Select(receipt => receipt.ActualAmount));
+        var receivedFixedIncomes = Money.Sum(
+            fixedIncomes
+                .Where(income => income.AccountId == account.Id)
+                .SelectMany(income => income.GetReceiptEntries())
+                .Where(receipt => CountsIn(account, receipt.ReceivedOn, until))
+                .Select(receipt => receipt.ActualAmount));
 
         var receivedIncomes = receivedOneOffIncomes + receivedFixedIncomes;
 
