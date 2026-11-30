@@ -1,38 +1,69 @@
 @page "/orcamentos"
 @attribute [Authorize]
 @inherits AccountPageBase
-@inject ISnackbar Snackbar
+@using System.Globalization
 @using Hearth.Application.Categories
 @using Hearth.Application.Categories.ListCategories
 @using Hearth.Application.CategoryBudgets
-@using Hearth.Application.CategoryBudgets.ChangeCategoryBudgetAmount
 @using Hearth.Application.CategoryBudgets.CreateCategoryBudget
 @using Hearth.Application.CategoryBudgets.DeleteCategoryBudget
-@using Hearth.Application.CategoryBudgets.EndCategoryBudget
 @using Hearth.Application.CategoryBudgets.ListCategoryBudgets
+@using Hearth.Application.CategoryBudgets.UpdateCategoryBudget
 
 <div class="hearth-page">
     <PageHeader Title="Orçamentos"
-                Subtitle="Metas mensais por categoria pelo regime de competência — informativas, sem bloquear lançamentos.">
+                Subtitle="Tetos mensais de alerta por categoria — acompanhe o ritmo dos gastos no mês.">
+        <Icon>
+            <svg viewBox="0 0 20 20" fill="none">
+                <circle cx="10" cy="10" r="6.5" stroke="currentColor" stroke-width="1.7" />
+                <circle cx="10" cy="10" r="3" stroke="currentColor" stroke-width="1.7" />
+                <circle cx="10" cy="10" r="1" fill="currentColor" />
+            </svg>
+        </Icon>
         <Actions>
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        Class="hearth-btn-clean"
                        StartIcon="@Icons.Material.Filled.Add"
                        OnClick="ToggleCreateForm"
-                       Disabled="_saving || _activeCategories.Count == 0"
+                       Disabled="_saving || (!_showCreateForm && AvailableCategoriesForCreate.Count == 0)"
                        data-testid="toggle-create-budget">
                 @(_showCreateForm ? "Fechar formulário" : "Novo orçamento")
             </MudButton>
         </Actions>
     </PageHeader>
 
+    <div class="hearth-command-bar">
+        <div class="hearth-command-controls">
+            <MonthNavigator Month="_selectedMonth"
+                            MinMonth="TrackingStartPeriod"
+                            MonthChanged="OnMonthChangedAsync"
+                            Disabled="_loading || _saving" />
+        </div>
+
+        @if (!_loading && _budgets.Count > 0)
+        {
+            <div class="hearth-summary-metrics hearth-money" data-testid="budgets-summary-metrics">
+                <span class="hearth-summary-metric" data-testid="budgets-count">
+                    Categorias: <strong>@_budgets.Count</strong>
+                </span>
+                <span class="hearth-summary-metric @(ExceededCount > 0 ? "is-danger" : null)"
+                      data-testid="budgets-exceeded-count">
+                    Excedidos: <strong>@ExceededCount</strong>
+                </span>
+                <span class="hearth-summary-metric" data-testid="budgets-total-limit">
+                    Tetos: <strong>@HearthFormat.Money(TotalLimitAmount)</strong>
+                </span>
+            </div>
+        }
+    </div>
+
     @if (_showCreateForm)
     {
         <section class="hearth-form-panel" data-testid="create-budget-panel">
             <h2 class="hearth-card-title">Novo orçamento por categoria</h2>
 
-            <MudGrid Spacing="3">
+            <MudGrid Spacing="3" Class="align-center">
                 <MudItem xs="12" sm="6">
                     <MudSelect T="Guid?"
                                @bind-Value="_newCategoryId"
@@ -41,7 +72,7 @@
                                Required="true"
                                Disabled="_saving"
                                data-testid="budget-category-select">
-                        @foreach (var category in _activeCategories)
+                        @foreach (var category in AvailableCategoriesForCreate)
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@category.Name</MudSelectItem>
                         }
@@ -51,7 +82,7 @@
                 <MudItem xs="12" sm="6">
                     <MudNumericField T="decimal"
                                      @bind-Value="_newAmount"
-                                     Label="Valor mensal"
+                                     Label="Teto"
                                      Variant="Variant.Outlined"
                                      Culture="@HearthFormat.PtBr"
                                      Format="N2"
@@ -62,64 +93,9 @@
                                      data-testid="budget-amount-input" />
                 </MudItem>
 
-                <MudItem xs="6" sm="3">
-                    <MudNumericField T="int"
-                                     @bind-Value="_newStartMonth"
-                                     Label="Mês inicial"
-                                     Variant="Variant.Outlined"
-                                     Min="1"
-                                     Max="12"
-                                     Disabled="_saving"
-                                     data-testid="budget-start-month-input" />
-                </MudItem>
-
-                <MudItem xs="6" sm="3">
-                    <MudNumericField T="int"
-                                     @bind-Value="_newStartYear"
-                                     Label="Ano inicial"
-                                     Variant="Variant.Outlined"
-                                     Min="2000"
-                                     Max="2100"
-                                     Disabled="_saving"
-                                     data-testid="budget-start-year-input" />
-                </MudItem>
-
-                <MudItem xs="12" sm="6" Class="d-flex align-center">
-                    <MudSwitch T="bool"
-                               @bind-Value="_hasEndMonth"
-                               Color="Color.Primary"
-                               Label="Definir mês final?"
-                               Disabled="_saving" />
-                </MudItem>
-
-                @if (_hasEndMonth)
-                {
-                    <MudItem xs="6" sm="3">
-                        <MudNumericField T="int"
-                                         @bind-Value="_newEndMonth"
-                                         Label="Mês final"
-                                         Variant="Variant.Outlined"
-                                         Min="1"
-                                         Max="12"
-                                         Disabled="_saving"
-                                         data-testid="budget-end-month-input" />
-                    </MudItem>
-
-                    <MudItem xs="6" sm="3">
-                        <MudNumericField T="int"
-                                         @bind-Value="_newEndYear"
-                                         Label="Ano final"
-                                         Variant="Variant.Outlined"
-                                         Min="2000"
-                                         Max="2100"
-                                         Disabled="_saving"
-                                         data-testid="budget-end-year-input" />
-                    </MudItem>
-                }
-
                 <MudItem xs="12">
                     <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
-                        <MudButton Variant="Variant.Text" OnClick="ToggleCreateForm" Disabled="_saving">
+                        <MudButton Variant="Variant.Text" OnClick="CancelPanels" Disabled="_saving">
                             Cancelar
                         </MudButton>
                         <MudButton Variant="Variant.Filled"
@@ -136,81 +112,51 @@
         </section>
     }
 
-    @* Painel unificado de edição do orçamento (reajuste de valor e encerramento) *@
     @if (_editingBudget is not null)
     {
         <section class="hearth-form-panel" data-testid="edit-budget-panel">
             <div class="hearth-module-head">
-                <div>
-                    <h2 class="hearth-card-title">Editar orçamento — @_editingBudget.CategoryName</h2>
-                    <p class="hearth-card-meta">
-                        Reajuste o teto a partir de @HearthFormat.MonthYear(CurrentMonth) ou defina o último mês de vigência.
-                    </p>
+                <div class="hearth-budget-edit-heading">
+                    <span class="hearth-budget-icon hearth-budget-icon--sm @(_editingBudget.IsExceeded ? "is-exceeded" : null)" aria-hidden="true">
+                        <MudIcon Icon="@CategoryIconResolver.Resolve(_editingBudget.CategoryName)"
+                                 Class="hearth-budget-icon-glyph" />
+                    </span>
+                    <div>
+                        <h2 class="hearth-card-title">Editar orçamento — @_editingBudget.CategoryName</h2>
+                        <p class="hearth-card-meta">Atualize o teto mensal desta categoria.</p>
+                    </div>
                 </div>
-                <MudButton Variant="Variant.Text" OnClick="CancelInlineEditors" Disabled="_saving">Fechar</MudButton>
+                <MudButton Variant="Variant.Text" OnClick="CancelPanels" Disabled="_saving">Fechar</MudButton>
             </div>
 
             <MudGrid Spacing="3" Class="align-center">
                 <MudItem xs="12" sm="8">
                     <MudNumericField T="decimal"
                                      @bind-Value="_editAmount"
-                                     Label="Novo valor mensal"
+                                     Label="Teto"
                                      Variant="Variant.Outlined"
                                      Culture="@HearthFormat.PtBr"
                                      Format="N2"
                                      Adornment="Adornment.Start"
                                      AdornmentText="R$"
                                      HideSpinButtons="true"
-                                     HelperText="Meses anteriores preservam o teto original."
                                      Disabled="_saving"
                                      data-testid="edit-budget-amount-input" />
                 </MudItem>
                 <MudItem xs="12" sm="4">
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Default"
-                               Class="hearth-btn-clean"
-                               FullWidth="true"
-                               OnClick="SaveBudgetAmountAsync"
-                               Disabled="_saving || _editAmount <= 0"
-                               data-testid="save-budget-amount">
-                        @(_saving ? "Salvando…" : "Salvar valor")
-                    </MudButton>
-                </MudItem>
-            </MudGrid>
-
-            <div class="hearth-form-divider"></div>
-
-            <MudGrid Spacing="3" Class="align-center">
-                <MudItem xs="6" sm="4">
-                    <MudNumericField T="int"
-                                     @bind-Value="_endLastMonth"
-                                     Label="Último mês"
-                                     Variant="Variant.Outlined"
-                                     Min="1"
-                                     Max="12"
-                                     Disabled="_saving"
-                                     data-testid="end-budget-month-input" />
-                </MudItem>
-                <MudItem xs="6" sm="4">
-                    <MudNumericField T="int"
-                                     @bind-Value="_endLastYear"
-                                     Label="Último ano"
-                                     Variant="Variant.Outlined"
-                                     Min="2000"
-                                     Max="2100"
-                                     Disabled="_saving"
-                                     data-testid="end-budget-year-input" />
-                </MudItem>
-                <MudItem xs="12" sm="4">
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Warning"
-                               Class="hearth-btn-clean"
-                               FullWidth="true"
-                               OnClick="SaveEndBudgetAsync"
-                               Disabled="_saving"
-                               data-testid="save-budget-end">
-                        @(_saving ? "Salvando…" : "Confirmar encerramento")
-                    </MudButton>
+                    <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
+                        <MudButton Variant="Variant.Text" OnClick="CancelPanels" Disabled="_saving">
+                            Cancelar
+                        </MudButton>
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   Class="hearth-btn-clean"
+                                   OnClick="SaveBudgetAmountAsync"
+                                   Disabled="_saving || _editAmount <= 0"
+                                   data-testid="save-budget-amount">
+                            @(_saving ? "Salvando…" : "Salvar teto")
+                        </MudButton>
+                    </MudStack>
                 </MudItem>
             </MudGrid>
         </section>
@@ -220,84 +166,109 @@
     {
         <div class="hearth-card hearth-skeleton-panel"></div>
     }
+    else if (_budgets.Count == 0)
+    {
+        <EmptyState Title="Nenhum orçamento cadastrado"
+                    Description="Clique em &quot;Novo orçamento&quot; para definir tetos mensais de alerta por categoria."
+                    TestId="budgets-empty-state" />
+    }
     else
     {
-        <section class="hearth-table-shell" aria-label="Lista de orçamentos">
-            <MudTable Items="_budgets" Hover="true" Dense="true" Elevation="0" Class="hearth-data-table">
-                <HeaderContent>
-                    <MudTh>Categoria</MudTh>
-                    <MudTh>Vigência</MudTh>
-                    <MudTh Style="text-align: right;">Valor vigente</MudTh>
-                    <MudTh>Histórico</MudTh>
-                    <MudTh Style="width: 140px; text-align: right;">Ações</MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd DataLabel="Categoria" Class="hearth-cell-title">@context.CategoryName</MudTd>
-                    <MudTd DataLabel="Vigência" Class="hearth-money hearth-cell-muted">@FormatPeriod(context)</MudTd>
-                    <MudTd DataLabel="Valor vigente" Class="hearth-cell-amount">
-                        @HearthFormat.Money(GetCurrentOrLatestAmount(context))
-                    </MudTd>
-                    <MudTd DataLabel="Histórico">
-                        <div class="hearth-history-chips">
-                            @foreach (var change in context.AmountHistory)
+        <section class="hearth-budget-list" aria-label="Lista de orçamentos" data-testid="budgets-list">
+            @foreach (var budget in _budgets)
+            {
+                var fillWidth = FormatBarWidth(budget.FillPercentage);
+                var iconKey = CategoryIconResolver.ResolveKey(budget.CategoryName);
+                var iconPath = CategoryIconResolver.Resolve(budget.CategoryName);
+
+                <article class="hearth-budget-row @(budget.IsExceeded ? "is-exceeded" : null)"
+                         data-testid="@($"budget-row-{budget.Id}")">
+                    <span class="hearth-budget-icon @(budget.IsExceeded ? "is-exceeded" : null)"
+                          data-testid="@($"budget-icon-{budget.Id}")"
+                          data-icon-key="@iconKey"
+                          aria-hidden="true">
+                        <MudIcon Icon="@iconPath" Class="hearth-budget-icon-glyph" />
+                    </span>
+
+                    <div class="hearth-budget-content">
+                        <span class="hearth-budget-name"
+                              data-testid="@($"budget-name-{budget.Id}")">@budget.CategoryName</span>
+
+                        <div class="hearth-budget-spent @(budget.IsExceeded ? "is-exceeded" : null)"
+                             data-testid="@($"budget-spent-{budget.Id}")">
+                            <span class="hearth-budget-spent-amount">
+                                <span class="hearth-money">@HearthFormat.Money(budget.SpentAmount)</span> gastos
+                            </span>
+                            @if (budget.IsExceeded)
                             {
-                                <span class="hearth-history-chip">
-                                    @HearthFormat.ShortMonthYear(change.EffectiveFromYear, change.EffectiveFromMonth): @HearthFormat.Money(change.Amount)
+                                <span class="hearth-budget-excess">
+                                    Excedido em <span class="hearth-money">@HearthFormat.Money(budget.ExcessAmount)</span>
                                 </span>
                             }
                         </div>
-                    </MudTd>
-                    <MudTd DataLabel="Ações" Style="text-align: right;">
-                        @if (_confirmDeleteBudgetId == context.Id)
+
+                        <div class="hearth-budget-track @(budget.IsExceeded ? "is-exceeded" : null)">
+                            <div class="hearth-budget-fill @(budget.IsExceeded ? "is-exceeded" : null)"
+                                 style="@($"width: {fillWidth}%;")"
+                                 role="progressbar"
+                                 aria-valuenow="@fillWidth"
+                                 aria-valuemin="0"
+                                 aria-valuemax="100"
+                                 aria-label="@($"Uso do orçamento de {budget.CategoryName}")"
+                                 data-testid="@($"budget-fill-{budget.Id}")"></div>
+                        </div>
+                    </div>
+
+                    <div class="hearth-budget-trailing">
+                        <span class="hearth-budget-limit hearth-money"
+                              data-testid="@($"budget-limit-{budget.Id}")">
+                            @HearthFormat.Money(budget.LimitAmount)
+                        </span>
+
+                        @if (_confirmDeleteBudgetId == budget.Id)
                         {
-                            <MudStack Row="true" Justify="Justify.FlexEnd" AlignItems="AlignItems.Center" Spacing="1">
+                            <div class="hearth-budget-confirm-actions">
                                 <MudButton Size="Size.Small"
                                            Variant="Variant.Filled"
                                            Color="Color.Error"
-                                           OnClick="() => DeleteBudgetAsync(context.Id)"
+                                           OnClick="() => DeleteBudgetAsync(budget.Id)"
                                            Disabled="_saving"
-                                           data-testid="@($"confirm-delete-budget-{context.Id}")">
+                                           data-testid="@($"confirm-delete-budget-{budget.Id}")">
                                     Confirmar
                                 </MudButton>
                                 <MudButton Size="Size.Small"
                                            Variant="Variant.Text"
-                                           OnClick="() => _confirmDeleteBudgetId = null"
+                                           OnClick="CancelPanels"
                                            Disabled="_saving">
                                     Cancelar
                                 </MudButton>
-                            </MudStack>
+                            </div>
                         }
                         else
                         {
-                            <div class="hearth-row-actions">
+                            <div class="hearth-row-actions hearth-budget-actions">
                                 <MudIconButton Icon="@Icons.Material.Filled.Edit"
                                                Size="Size.Small"
                                                Class="hearth-action-btn"
                                                title="Editar orçamento"
                                                aria-label="Editar orçamento"
-                                               OnClick="() => StartEditBudget(context)"
+                                               OnClick="() => StartEditBudget(budget)"
                                                Disabled="_saving"
-                                               data-testid="@($"edit-budget-{context.Id}")" />
+                                               data-testid="@($"edit-budget-{budget.Id}")" />
 
                                 <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                Size="Size.Small"
                                                Class="hearth-action-btn is-danger"
                                                title="Excluir orçamento"
                                                aria-label="Excluir orçamento"
-                                               OnClick="() => StartDelete(context.Id)"
+                                               OnClick="() => StartDelete(budget.Id)"
                                                Disabled="_saving"
-                                               data-testid="@($"delete-budget-{context.Id}")" />
+                                               data-testid="@($"delete-budget-{budget.Id}")" />
                             </div>
                         }
-                    </MudTd>
-                </RowTemplate>
-                <NoRecordsContent>
-                    <EmptyState Compact="true"
-                                CssClass="ma-4"
-                                Title="Nenhum orçamento cadastrado"
-                                Description="Clique em &quot;Novo orçamento&quot; para definir metas mensais por categoria." />
-                </NoRecordsContent>
-            </MudTable>
+                    </div>
+                </article>
+            }
         </section>
     }
 </div>
@@ -306,80 +277,140 @@
 {
     private IReadOnlyList<CategoryBudgetDto> _budgets = [];
     private IReadOnlyList<CategoryDto> _activeCategories = [];
-
+    private YearMonth _selectedMonth = YearMonth.Of(2026, 1);
     private bool _loading = true;
     private bool _saving;
-    private bool _showCreateForm;
+    private long _loadVersion;
+    private CancellationTokenSource? _loadCts;
 
+    private bool _showCreateForm;
     private Guid? _newCategoryId;
     private decimal _newAmount;
-    private int _newStartMonth;
-    private int _newStartYear;
-    private bool _hasEndMonth;
-    private int _newEndMonth;
-    private int _newEndYear;
 
     private CategoryBudgetDto? _editingBudget;
     private decimal _editAmount;
-    private int _endLastMonth;
-    private int _endLastYear;
 
     private Guid? _confirmDeleteBudgetId;
 
-    private YearMonth CurrentMonth => YearMonth.From(Clock.Today);
+    private IReadOnlyList<CategoryDto> AvailableCategoriesForCreate =>
+        _activeCategories
+            .Where(category => _budgets.All(budget => budget.CategoryId != category.Id))
+            .ToList();
+
+    private int ExceededCount =>
+        _budgets.Count(budget => budget.IsExceeded);
+
+    private decimal TotalLimitAmount =>
+        _budgets.Sum(budget => budget.LimitAmount);
+
+    protected override void OnInitialized()
+    {
+        _selectedMonth = YearMonth.From(Clock.Today);
+    }
+
+    protected override void OnAccountChanged()
+    {
+        CancelPanels();
+        if (TrackingStartPeriod is { } minMonth && _selectedMonth < minMonth)
+        {
+            _selectedMonth = minMonth;
+        }
+    }
+
+    public override void Dispose()
+    {
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = null;
+        base.Dispose();
+    }
 
     protected override async Task LoadDataAsync(CancellationToken cancellationToken)
     {
+        var version = Interlocked.Increment(ref _loadVersion);
+
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var loadToken = _loadCts.Token;
+
+        if (TrackingStartPeriod is { } minMonth && _selectedMonth < minMonth)
+        {
+            _selectedMonth = minMonth;
+        }
+
         _loading = true;
-
-        var budgetsResult = await Executor.ExecuteAsync<ListCategoryBudgetsHandler, IReadOnlyList<CategoryBudgetDto>>(
-            (handler, ct) => handler.ExecuteAsync(new ListCategoryBudgetsQuery(AccountId), ct),
-            cancellationToken: cancellationToken);
-
-        var categoriesResult = await Executor.ExecuteAsync<ListCategoriesHandler, IReadOnlyList<CategoryDto>>(
-            (handler, ct) => handler.ExecuteAsync(new ListCategoriesQuery(IncludeArchived: false), ct),
-            cancellationToken: cancellationToken);
-
-        if (budgetsResult.IsSuccess && budgetsResult.Value is not null)
+        try
         {
-            _budgets = budgetsResult.Value;
-        }
+            var budgetsResult = await Executor.ExecuteAsync<ListCategoryBudgetsHandler, IReadOnlyList<CategoryBudgetDto>>(
+                (handler, ct) => handler.ExecuteAsync(
+                    new ListCategoryBudgetsQuery(AccountId, _selectedMonth), ct),
+                cancellationToken: loadToken);
 
-        if (categoriesResult.IsSuccess && categoriesResult.Value is not null)
+            var categoriesResult = await Executor.ExecuteAsync<ListCategoriesHandler, IReadOnlyList<CategoryDto>>(
+                (handler, ct) => handler.ExecuteAsync(new ListCategoriesQuery(IncludeArchived: false), ct),
+                cancellationToken: loadToken);
+
+            if (version != _loadVersion || loadToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (budgetsResult.IsSuccess && budgetsResult.Value is not null)
+            {
+                _budgets = budgetsResult.Value;
+            }
+
+            if (categoriesResult.IsSuccess && categoriesResult.Value is not null)
+            {
+                _activeCategories = categoriesResult.Value;
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            _activeCategories = categoriesResult.Value;
+            // Superseded by a newer month/account load request.
         }
-
-        ResetCreateDefaults();
-        _loading = false;
+        finally
+        {
+            if (version == _loadVersion)
+            {
+                _loading = false;
+            }
+        }
     }
 
-    private void ResetCreateDefaults()
+    private async Task OnMonthChangedAsync(YearMonth month)
     {
-        var today = Clock.Today;
-        _newStartMonth = today.Month;
-        _newStartYear = today.Year;
-        _newEndMonth = today.Month;
-        _newEndYear = today.Year;
-        _hasEndMonth = false;
-        _newAmount = 0m;
-        _newCategoryId = _activeCategories.FirstOrDefault()?.Id;
+        _selectedMonth = month;
+        CancelPanels();
+        await LoadDataAsync(ComponentCancellationToken);
+    }
+
+    private void CancelPanels()
+    {
+        _showCreateForm = false;
+        _editingBudget = null;
+        _confirmDeleteBudgetId = null;
     }
 
     private void ToggleCreateForm()
     {
-        CancelInlineEditors();
-        _showCreateForm = !_showCreateForm;
         if (_showCreateForm)
         {
-            ResetCreateDefaults();
+            CancelPanels();
+            return;
         }
-    }
 
-    private void CancelInlineEditors()
-    {
-        _editingBudget = null;
-        _confirmDeleteBudgetId = null;
+        var available = AvailableCategoriesForCreate;
+        if (available.Count == 0)
+        {
+            return;
+        }
+
+        CancelPanels();
+        _newCategoryId = available[0].Id;
+        _newAmount = 0m;
+        _showCreateForm = true;
     }
 
     private async Task CreateBudgetAsync()
@@ -390,16 +421,11 @@
         }
 
         _saving = true;
-
         try
         {
             var command = new CreateCategoryBudgetCommand(
                 AccountId,
                 _newCategoryId.Value,
-                _newStartYear,
-                _newStartMonth,
-                _hasEndMonth ? _newEndYear : null,
-                _hasEndMonth ? _newEndMonth : null,
                 _newAmount);
 
             var result = await Executor.ExecuteAsync<CreateCategoryBudgetHandler, Guid>(
@@ -409,10 +435,9 @@
 
             if (result.IsSuccess)
             {
-                _showCreateForm = false;
+                CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {
@@ -422,12 +447,9 @@
 
     private void StartEditBudget(CategoryBudgetDto budget)
     {
-        _showCreateForm = false;
-        CancelInlineEditors();
+        CancelPanels();
         _editingBudget = budget;
-        _editAmount = GetCurrentOrLatestAmount(budget);
-        _endLastMonth = budget.EndMonth ?? Clock.Today.Month;
-        _endLastYear = budget.EndYear ?? Clock.Today.Year;
+        _editAmount = budget.LimitAmount;
     }
 
     private async Task SaveBudgetAmountAsync()
@@ -438,54 +460,20 @@
         }
 
         _saving = true;
-
         try
         {
             var budgetId = _editingBudget.Id;
-            var result = await Executor.ExecuteAsync<ChangeCategoryBudgetAmountHandler, ChangeCategoryBudgetAmountResult>(
+            var result = await Executor.ExecuteAsync<UpdateCategoryBudgetHandler>(
                 (handler, ct) => handler.ExecuteAsync(
-                    new ChangeCategoryBudgetAmountCommand(budgetId, _editAmount), ct),
-                cancellationToken: ComponentCancellationToken);
-
-            if (result.IsSuccess && result.Value is not null)
-            {
-                _editingBudget = null;
-                var effective = HearthFormat.MonthYear(result.Value.EffectiveFromYear, result.Value.EffectiveFromMonth);
-                Snackbar.Add($"Valor atualizado a partir de {effective}.", Severity.Success);
-            }
-
-            await LoadDataAsync(ComponentCancellationToken);
-        }
-        finally
-        {
-            _saving = false;
-        }
-    }
-
-    private async Task SaveEndBudgetAsync()
-    {
-        if (_saving || _editingBudget is null)
-        {
-            return;
-        }
-
-        _saving = true;
-
-        try
-        {
-            var budgetId = _editingBudget.Id;
-            var result = await Executor.ExecuteAsync<EndCategoryBudgetHandler>(
-                (handler, ct) => handler.ExecuteAsync(
-                    new EndCategoryBudgetCommand(budgetId, _endLastYear, _endLastMonth), ct),
-                successMessage: "Vigência do orçamento atualizada.",
+                    new UpdateCategoryBudgetCommand(budgetId, _editAmount), ct),
+                successMessage: "Teto do orçamento atualizado.",
                 cancellationToken: ComponentCancellationToken);
 
             if (result.IsSuccess)
             {
-                _editingBudget = null;
+                CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {
@@ -495,8 +483,7 @@
 
     private void StartDelete(Guid budgetId)
     {
-        _showCreateForm = false;
-        CancelInlineEditors();
+        CancelPanels();
         _confirmDeleteBudgetId = budgetId;
     }
 
@@ -508,7 +495,6 @@
         }
 
         _saving = true;
-
         try
         {
             var result = await Executor.ExecuteAsync<DeleteCategoryBudgetHandler>(
@@ -518,10 +504,9 @@
 
             if (result.IsSuccess)
             {
-                _confirmDeleteBudgetId = null;
+                CancelPanels();
+                await LoadDataAsync(ComponentCancellationToken);
             }
-
-            await LoadDataAsync(ComponentCancellationToken);
         }
         finally
         {
@@ -529,22 +514,9 @@
         }
     }
 
-    private static string FormatPeriod(CategoryBudgetDto budget)
+    private static string FormatBarWidth(decimal fillPercentage)
     {
-        var start = HearthFormat.ShortMonthYear(budget.StartYear, budget.StartMonth);
-        var end = budget.EndYear.HasValue && budget.EndMonth.HasValue
-            ? HearthFormat.ShortMonthYear(budget.EndYear.Value, budget.EndMonth.Value)
-            : "Em aberto";
-
-        return $"{start} — {end}";
-    }
-
-    private decimal GetCurrentOrLatestAmount(CategoryBudgetDto budget)
-    {
-        var current = CurrentMonth;
-        var entry = budget.AmountHistory
-            .LastOrDefault(change => YearMonth.Of(change.EffectiveFromYear, change.EffectiveFromMonth) <= current);
-
-        return entry?.Amount ?? budget.AmountHistory[^1].Amount;
+        var clamped = Math.Clamp(fillPercentage, 0m, 100m);
+        return clamped.ToString("0.##", CultureInfo.InvariantCulture);
     }
 }

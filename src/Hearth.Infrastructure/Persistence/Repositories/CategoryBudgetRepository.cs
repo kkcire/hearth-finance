@@ -30,13 +30,22 @@ internal sealed class CategoryBudgetRepository : ICategoryBudgetRepository
             .Where(budget => budget.AccountId == accountId)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<CategoryBudget>> GetByAccountAndCategoryAsync(
+    public Task<CategoryBudget?> GetByAccountAndCategoryAsync(
         Guid accountId,
         Guid categoryId,
         CancellationToken cancellationToken = default) =>
-        await _context.CategoryBudgets
-            .Where(budget => budget.AccountId == accountId && budget.CategoryId == categoryId)
-            .ToListAsync(cancellationToken);
+        _context.CategoryBudgets
+            .FirstOrDefaultAsync(
+                budget => budget.AccountId == accountId && budget.CategoryId == categoryId,
+                cancellationToken);
+
+    public Task<bool> ExistsByAccountAndCategoryAsync(
+        Guid accountId,
+        Guid categoryId,
+        CancellationToken cancellationToken = default) =>
+        _context.CategoryBudgets.AnyAsync(
+            budget => budget.AccountId == accountId && budget.CategoryId == categoryId,
+            cancellationToken);
 
     public Task<bool> AnyByCategoryAsync(Guid categoryId, CancellationToken cancellationToken = default) =>
         _context.CategoryBudgets.AnyAsync(budget => budget.CategoryId == categoryId, cancellationToken);

@@ -39,16 +39,26 @@ internal sealed class InMemoryCategoryBudgetRepository : ICategoryBudgetReposito
         return Task.FromResult(result);
     }
 
-    public Task<IReadOnlyList<CategoryBudget>> GetByAccountAndCategoryAsync(
+    public Task<CategoryBudget?> GetByAccountAndCategoryAsync(
         Guid accountId,
         Guid categoryId,
         CancellationToken cancellationToken = default)
     {
         LastCancellationToken = cancellationToken;
-        IReadOnlyList<CategoryBudget> result = _budgets.Values
-            .Where(budget => budget.AccountId == accountId && budget.CategoryId == categoryId)
-            .ToList();
+        var result = _budgets.Values.FirstOrDefault(
+            budget => budget.AccountId == accountId && budget.CategoryId == categoryId);
         return Task.FromResult(result);
+    }
+
+    public Task<bool> ExistsByAccountAndCategoryAsync(
+        Guid accountId,
+        Guid categoryId,
+        CancellationToken cancellationToken = default)
+    {
+        LastCancellationToken = cancellationToken;
+        var exists = _budgets.Values.Any(
+            budget => budget.AccountId == accountId && budget.CategoryId == categoryId);
+        return Task.FromResult(exists);
     }
 
     public Task<bool> AnyByCategoryAsync(Guid categoryId, CancellationToken cancellationToken = default)

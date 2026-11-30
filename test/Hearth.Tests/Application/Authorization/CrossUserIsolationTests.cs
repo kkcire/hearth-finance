@@ -9,11 +9,10 @@ using Hearth.Application.Categories.ArchiveCategory;
 using Hearth.Application.Categories.DeleteCategory;
 using Hearth.Application.Categories.RenameCategory;
 using Hearth.Application.Categories.RestoreCategory;
-using Hearth.Application.CategoryBudgets.ChangeCategoryBudgetAmount;
 using Hearth.Application.CategoryBudgets.CreateCategoryBudget;
 using Hearth.Application.CategoryBudgets.DeleteCategoryBudget;
-using Hearth.Application.CategoryBudgets.EndCategoryBudget;
 using Hearth.Application.CategoryBudgets.ListCategoryBudgets;
+using Hearth.Application.CategoryBudgets.UpdateCategoryBudget;
 using Hearth.Application.CreditCardPurchases.DeleteCreditCardPurchase;
 using Hearth.Application.CreditCardPurchases.ListCreditCardPurchases;
 using Hearth.Application.CreditCardPurchases.RegisterCreditCardPurchase;
@@ -92,7 +91,7 @@ public sealed class CrossUserIsolationTests
         var account = Account.Create(Guid.NewGuid(), UserAId, "Conta User A", Money.FromDecimal(1000m), new DateTimeOffset(2026, 1, 1, 15, 0, 0, TimeSpan.Zero));
         var category = Category.CreateForUser(Guid.NewGuid(), UserAId, "Faculdade");
         var condition = PurchaseCondition.CreateForUser(Guid.NewGuid(), UserAId, "Viagem User A");
-        var budget = CategoryBudget.Create(Guid.NewGuid(), account.Id, category.Id, YearMonth.Of(2026, 10), null, Money.FromDecimal(500m));
+        var budget = CategoryBudget.Create(Guid.NewGuid(), account.Id, category.Id, Money.FromDecimal(500m));
         var direct = DirectExpense.Create(Guid.NewGuid(), account.Id, new DateOnly(2026, 11, 5), Money.FromDecimal(80m), "Almoço", category.Id);
         var fixedExp = FixedExpense.Create(Guid.NewGuid(), account.Id, YearMonth.Of(2026, 10), null, Money.FromDecimal(100m), "Internet", category.Id);
         fixedExp.MarkAsPaid(YearMonth.Of(2026, 10), new DateOnly(2026, 10, 5), _clock.Today);
@@ -136,10 +135,9 @@ public sealed class CrossUserIsolationTests
         await Assert.ThrowsAsync<NotFoundException>(() => new DeleteCategoryHandler(userBGuard, _categories, _directExpenses, _fixedExpenses, _purchases, _budgets, _unitOfWork).ExecuteAsync(new DeleteCategoryCommand(category.Id)));
 
         // Budgets
-        await Assert.ThrowsAsync<NotFoundException>(() => new CreateCategoryBudgetHandler(userBGuard, _categories, _budgets, _unitOfWork).ExecuteAsync(new CreateCategoryBudgetCommand(account.Id, category.Id, 2026, 12, null, null, 300m)));
-        await Assert.ThrowsAsync<NotFoundException>(() => new ListCategoryBudgetsHandler(userBGuard, _categories, _budgets).ExecuteAsync(new ListCategoryBudgetsQuery(account.Id)));
-        await Assert.ThrowsAsync<NotFoundException>(() => new ChangeCategoryBudgetAmountHandler(userBGuard, _budgets, _clock, _unitOfWork).ExecuteAsync(new ChangeCategoryBudgetAmountCommand(budget.Id, 999m)));
-        await Assert.ThrowsAsync<NotFoundException>(() => new EndCategoryBudgetHandler(userBGuard, _budgets, _clock, _unitOfWork).ExecuteAsync(new EndCategoryBudgetCommand(budget.Id, 2026, 12)));
+        await Assert.ThrowsAsync<NotFoundException>(() => new CreateCategoryBudgetHandler(userBGuard, _categories, _budgets, _unitOfWork).ExecuteAsync(new CreateCategoryBudgetCommand(account.Id, category.Id, 300m)));
+        await Assert.ThrowsAsync<NotFoundException>(() => new ListCategoryBudgetsHandler(userBGuard, _categories, _budgets, _directExpenses, _fixedExpenses, _purchases, _clock).ExecuteAsync(new ListCategoryBudgetsQuery(account.Id)));
+        await Assert.ThrowsAsync<NotFoundException>(() => new UpdateCategoryBudgetHandler(userBGuard, _budgets, _unitOfWork).ExecuteAsync(new UpdateCategoryBudgetCommand(budget.Id, 999m)));
         await Assert.ThrowsAsync<NotFoundException>(() => new DeleteCategoryBudgetHandler(userBGuard, _budgets, _unitOfWork).ExecuteAsync(new DeleteCategoryBudgetCommand(budget.Id)));
 
         // Direct expenses

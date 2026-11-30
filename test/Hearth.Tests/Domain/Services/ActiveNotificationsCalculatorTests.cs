@@ -280,19 +280,22 @@ public sealed class ActiveNotificationsCalculatorTests
         var today = new DateOnly(2026, 11, 15);
         var account = NewAccount();
 
-        var foodBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.FoodId, YearMonth.Of(2026, 11), null, M(1000m));
-        var transportBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.TransportId, YearMonth.Of(2026, 11), null, M(1000m));
-        var shoppingBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.ShoppingId, YearMonth.Of(2026, 11), null, M(1000m));
+        var foodBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.FoodId, M(1000m));
+        var transportBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.TransportId, M(1000m));
+        var healthBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.HealthId, M(1000m));
+        var shoppingBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.ShoppingId, M(1000m));
 
-        // 84% (840) -> excluded; 85% (850) -> Warning; 105% (1050) -> Danger
+        // 84% (840) -> excluded; 85% (850) -> Warning; 100% (1000) -> Danger; 105% (1050) -> Danger
         var foodSpend = DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 5), M(840m), "Mercado", SystemCategories.FoodId);
         var transportSpend = DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 6), M(850m), "Uber", SystemCategories.TransportId);
-        var shoppingSpend = DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 7), M(1050m), "Loja", SystemCategories.ShoppingId);
+        var healthSpend = DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 7), M(1000m), "Farmácia", SystemCategories.HealthId);
+        var shoppingSpend = DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 8), M(1050m), "Loja", SystemCategories.ShoppingId);
 
         Category[] categories =
         [
             Category.CreateSystem(SystemCategories.FoodId, "Alimentação"),
             Category.CreateSystem(SystemCategories.TransportId, "Transporte"),
+            Category.CreateSystem(SystemCategories.HealthId, "Saúde"),
             Category.CreateSystem(SystemCategories.ShoppingId, "Compras"),
         ];
 
@@ -301,26 +304,86 @@ public sealed class ActiveNotificationsCalculatorTests
             today,
             fixedIncomes: [],
             fixedExpenses: [],
-            directExpenses: [foodSpend, transportSpend, shoppingSpend],
+            directExpenses: [foodSpend, transportSpend, healthSpend, shoppingSpend],
             purchases: [],
-            budgets: [foodBudget, transportBudget, shoppingBudget],
+            budgets: [foodBudget, transportBudget, healthBudget, shoppingBudget],
             categories: categories);
 
-        Assert.Equal(2, alerts.Count);
+        Assert.Equal(3, alerts.Count);
+        Assert.DoesNotContain(alerts, a => a.Subject == "Alimentação");
 
-        Assert.Equal(NotificationKind.CategoryBudgetExceeded, alerts[0].Kind);
+        // Danger alerts precede Warning alerts
         Assert.Equal(NotificationSeverity.Danger, alerts[0].Severity);
-        Assert.Equal("Compras", alerts[0].Subject);
-        Assert.Equal(M(1050m), alerts[0].Amount);
-        Assert.Equal(M(1000m), alerts[0].SecondaryAmount);
-        Assert.Equal(105.0m, alerts[0].Percentage);
+        Assert.Equal(NotificationSeverity.Danger, alerts[1].Severity);
+        Assert.Equal(NotificationSeverity.Warning, alerts[2].Severity);
 
-        Assert.Equal(NotificationKind.CategoryBudgetNearLimit, alerts[1].Kind);
-        Assert.Equal(NotificationSeverity.Warning, alerts[1].Severity);
-        Assert.Equal("Transporte", alerts[1].Subject);
-        Assert.Equal(M(850m), alerts[1].Amount);
-        Assert.Equal(M(1000m), alerts[1].SecondaryAmount);
-        Assert.Equal(85.0m, alerts[1].Percentage);
+        var exactHundred = Assert.Single(alerts, a => a.Subject == "Saúde");
+        Assert.Equal(NotificationKind.CategoryBudgetExceeded, exactHundred.Kind);
+        Assert.Equal(NotificationSeverity.Danger, exactHundred.Severity);
+        Assert.Equal(M(1000m), exactHundred.Amount);
+        Assert.Equal(M(1000m), exactHundred.SecondaryAmount);
+        Assert.Equal(100.0m, exactHundred.Percentage);
+
+        var exceeded = Assert.Single(alerts, a => a.Subject == "Compras");
+        Assert.Equal(NotificationKind.CategoryBudgetExceeded, exceeded.Kind);
+        Assert.Equal(NotificationSeverity.Danger, exceeded.Severity);
+        Assert.Equal(M(1050m), exceeded.Amount);
+        Assert.Equal(M(1000m), exceeded.SecondaryAmount);
+        Assert.Equal(105.0m, exceeded.Percentage);
+
+        var nearLimit = alerts[2];
+        Assert.Equal(NotificationKind.CategoryBudgetNearLimit, nearLimit.Kind);
+        Assert.Equal(NotificationSeverity.Warning, nearLimit.Severity);
+        Assert.Equal("Transporte", nearLimit.Subject);
+        Assert.Equal(M(850m), nearLimit.Amount);
+        Assert.Equal(M(1000m), nearLimit.SecondaryAmount);
+        Assert.Equal(85.0m, nearLimit.Percentage);
+    }
+
+    [Fact]
+    public void Calculate_CategoryBudgets_StatelessThresholdAppliesAcrossDifferentMonthsWithoutDateBounds()
+    {
+        var account = NewAccount(initialDate: new DateOnly(2026, 1, 1));
+        var foodBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.FoodId, M(1000m));
+        Category[] categories = [Category.CreateSystem(SystemCategories.FoodId, "Alimentação")];
+
+        DirectExpense[] expenses =
+        [
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 2, 10), M(850m), "Mercado Fev", SystemCategories.FoodId),
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 7, 15), M(500m), "Mercado Jul", SystemCategories.FoodId),
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2027, 3, 5), M(1100m), "Mercado Mar 2027", SystemCategories.FoodId),
+        ];
+
+        // Feb 2026: 85% -> Warning
+        var febAlerts = ActiveNotificationsCalculator.Calculate(
+            account, new DateOnly(2026, 2, 20), [], [], expenses, [], [foodBudget], categories: categories);
+        var febAlert = Assert.Single(febAlerts);
+        Assert.Equal(NotificationKind.CategoryBudgetNearLimit, febAlert.Kind);
+        Assert.Equal(NotificationSeverity.Warning, febAlert.Severity);
+        Assert.Equal(M(850m), febAlert.Amount);
+        Assert.Equal(M(1000m), febAlert.SecondaryAmount);
+        Assert.Equal(85.0m, febAlert.Percentage);
+
+        // Jul 2026: 50% -> excluded
+        var julAlerts = ActiveNotificationsCalculator.Calculate(
+            account, new DateOnly(2026, 7, 20), [], [], expenses, [], [foodBudget], categories: categories);
+        Assert.Empty(julAlerts);
+
+        // Mar 2027: 110% -> Danger (same stateless budget applies across years)
+        var mar2027Alerts = ActiveNotificationsCalculator.Calculate(
+            account, new DateOnly(2027, 3, 20), [], [], expenses, [], [foodBudget], categories: categories);
+        var marAlert = Assert.Single(mar2027Alerts);
+        Assert.Equal(NotificationKind.CategoryBudgetExceeded, marAlert.Kind);
+        Assert.Equal(NotificationSeverity.Danger, marAlert.Severity);
+        Assert.Equal(M(1100m), marAlert.Amount);
+        Assert.Equal(M(1000m), marAlert.SecondaryAmount);
+        Assert.Equal(110.0m, marAlert.Percentage);
+
+        // Raising the stateless limit clears the alert immediately
+        foodBudget.UpdateLimit(M(2000m));
+        var afterLimitRaise = ActiveNotificationsCalculator.Calculate(
+            account, new DateOnly(2027, 3, 20), [], [], expenses, [], [foodBudget], categories: categories);
+        Assert.Empty(afterLimitRaise);
     }
 
     // ---------- 5. Deterministic Ordering ----------
@@ -343,7 +406,7 @@ public sealed class ActiveNotificationsCalculatorTests
             Guid.NewGuid(), account, YearMonth.Of(2026, 11), null, 5, M(5000m), "Salário");
 
         // Danger #3 (today): Budget exceeded on Nov 10
-        var budget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.FoodId, YearMonth.Of(2026, 11), null, M(500m));
+        var budget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.FoodId, M(500m));
         var spend = DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 4), M(500m), "Mercado", SystemCategories.FoodId);
 
         // Warning: FixedIncome due today (Nov 10)

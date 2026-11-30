@@ -126,7 +126,7 @@ public class DeleteCategoryHandlerTests
         var category = Category.CreateForUser(Guid.NewGuid(), FakeCurrentUser.DefaultUserId, "Viagens");
         await _categories.AddAsync(category);
         await _budgets.AddAsync(CategoryBudget.Create(
-            Guid.NewGuid(), _accountId, category.Id, YearMonth.Of(2026, 10), null, Money.FromDecimal(160m)));
+            Guid.NewGuid(), _accountId, category.Id, Money.FromDecimal(160m)));
 
         await Assert.ThrowsAsync<DomainException>(() =>
             _handler.ExecuteAsync(new DeleteCategoryCommand(category.Id)));

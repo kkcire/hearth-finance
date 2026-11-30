@@ -77,7 +77,7 @@ public sealed class GetMonthlyDashboardHandlerTests
 
         // Budget for Food: 600 -> 300 / 600 = 50%
         await _budgets.AddAsync(CategoryBudget.Create(
-            Guid.NewGuid(), account.Id, SystemCategories.FoodId, YearMonth.Of(2026, 12), null, Money.FromDecimal(600m)));
+            Guid.NewGuid(), account.Id, SystemCategories.FoodId, Money.FromDecimal(600m)));
 
         var dto = await _handler.ExecuteAsync(new GetMonthlyDashboardQuery(
             account.Id,

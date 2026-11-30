@@ -64,7 +64,7 @@ public sealed class GetActiveNotificationsHandlerTests
         await _creditCards.AddAsync(card);
 
         var budget = CategoryBudget.Create(
-            Guid.NewGuid(), account.Id, SystemCategories.FoodId, YearMonth.Of(2026, 11), null, Money.FromDecimal(1000m));
+            Guid.NewGuid(), account.Id, SystemCategories.FoodId, Money.FromDecimal(1000m));
         await _budgets.AddAsync(budget);
         await _directExpenses.AddAsync(DirectExpense.Create(
             Guid.NewGuid(), account.Id, new DateOnly(2026, 11, 4), Money.FromDecimal(900m), "Mercado", SystemCategories.FoodId));

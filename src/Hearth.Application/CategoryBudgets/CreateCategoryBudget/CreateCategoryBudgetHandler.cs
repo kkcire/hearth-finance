@@ -37,40 +37,22 @@ public sealed class CreateCategoryBudgetHandler
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        if (command.EndYear.HasValue != command.EndMonth.HasValue)
-        {
-            throw new ArgumentException(
-                "Both end year and end month must be provided together.", nameof(command));
-        }
-
-        var startMonth = YearMonth.Of(command.StartYear, command.StartMonth);
-        YearMonth? endMonth = command.EndYear.HasValue
-            ? YearMonth.Of(command.EndYear.Value, command.EndMonth!.Value)
-            : null;
-        var amount = Money.FromDecimal(command.Amount);
+        var limitAmount = Money.FromDecimal(command.LimitAmount);
 
         var account = await _accountAccess.GetAuthorizedAccountAsync(command.AccountId, cancellationToken);
 
         await CategoryValidation.EnsureUsableForUserAsync(
             _categories, account.OwnerUserId, command.CategoryId, cancellationToken);
 
-        account.EnsureCanRegisterInMonth(startMonth);
-
         var budget = CategoryBudget.Create(
             Guid.CreateVersion7(),
             account.Id,
             command.CategoryId,
-            startMonth,
-            endMonth,
-            amount);
+            limitAmount);
 
-        var existingBudgets = await _budgets.GetByAccountAndCategoryAsync(
-            account.Id, command.CategoryId, cancellationToken);
-
-        if (existingBudgets.Any(existing => existing.OverlapsWith(budget)))
+        if (await _budgets.ExistsByAccountAndCategoryAsync(account.Id, command.CategoryId, cancellationToken))
         {
-            throw new DomainException(
-                "Another budget already exists for this category in an overlapping period.");
+            throw new DomainException("A budget already exists for this category.");
         }
 
         await _budgets.AddAsync(budget, cancellationToken);

@@ -713,6 +713,131 @@ public sealed class MonthlyDashboardCalculatorTests
         Assert.Equal(0m, paiSnapshot.CurrentMonthFlow.SavingsRatePercentage);
     }
 
+    [Fact]
+    public void MonthlyCategorySpendingCalculator_UsesStatelessBudgetLimitAcrossAnyQueriedMonth()
+    {
+        var account = CreateAccount(initialBalance: 0m, initialDate: new DateOnly(2026, 1, 1));
+        var foodBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.FoodId, Money.FromDecimal(500m));
+        var foreignBudget = CategoryBudget.Create(Guid.NewGuid(), Guid.NewGuid(), SystemCategories.FoodId, Money.FromDecimal(999m));
+
+        DirectExpense[] expenses =
+        [
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 2, 10), Money.FromDecimal(250m), "Mercado Fev", SystemCategories.FoodId),
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 15), Money.FromDecimal(400m), "Mercado Nov", SystemCategories.FoodId),
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2027, 6, 5), Money.FromDecimal(625m), "Mercado Jun 2027", SystemCategories.FoodId),
+        ];
+
+        CategoryBudget[] budgets = [foreignBudget, foodBudget];
+
+        var feb = MonthlyCategorySpendingCalculator.Calculate(account, YearMonth.Of(2026, 2), budgets, expenses, [], []);
+        var febItem = Assert.Single(feb.Items);
+        Assert.Equal(Money.FromDecimal(500m), febItem.BudgetAmount);
+        Assert.Equal(50.0m, febItem.BudgetUsagePercentage);
+
+        var nov = MonthlyCategorySpendingCalculator.Calculate(account, YearMonth.Of(2026, 11), budgets, expenses, [], []);
+        var novItem = Assert.Single(nov.Items);
+        Assert.Equal(Money.FromDecimal(500m), novItem.BudgetAmount);
+        Assert.Equal(80.0m, novItem.BudgetUsagePercentage);
+
+        var jun2027 = MonthlyCategorySpendingCalculator.Calculate(account, YearMonth.Of(2027, 6), budgets, expenses, [], []);
+        var jun2027Item = Assert.Single(jun2027.Items);
+        Assert.Equal(Money.FromDecimal(500m), jun2027Item.BudgetAmount);
+        Assert.Equal(125.0m, jun2027Item.BudgetUsagePercentage);
+
+        // Stateless update immediately changes the limit across any queried month (no date window)
+        foodBudget.UpdateLimit(Money.FromDecimal(1000m));
+        var febAfterUpdate = MonthlyCategorySpendingCalculator.Calculate(account, YearMonth.Of(2026, 2), budgets, expenses, [], []);
+        var febUpdatedItem = Assert.Single(febAfterUpdate.Items);
+        Assert.Equal(Money.FromDecimal(1000m), febUpdatedItem.BudgetAmount);
+        Assert.Equal(25.0m, febUpdatedItem.BudgetUsagePercentage);
+    }
+
+    [Fact]
+    public void MonthlyCategorySpendingCalculator_CalculateSpentByCategory_MatchesCalculateAcrossExpenseSourcesAndReturnsEmptyBeforeTrackingStart()
+    {
+        // TrackingStartDate = 2026-11-01 (Day-1 invariant), TrackingStartPeriod = 2026-11
+        var account = CreateAccount(initialBalance: 0m, initialDate: new DateOnly(2026, 11, 15));
+        var otherAccountId = Guid.NewGuid();
+        var foodBudget = CategoryBudget.Create(Guid.NewGuid(), AccountId, SystemCategories.FoodId, Money.FromDecimal(500m));
+
+        DirectExpense[] directExpenses =
+        [
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 5), Money.FromDecimal(120.50m), "Mercado", SystemCategories.FoodId),
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 10, 20), Money.FromDecimal(99.00m), "Antes do início", SystemCategories.FoodId),
+            DirectExpense.Create(Guid.NewGuid(), otherAccountId, new DateOnly(2026, 11, 5), Money.FromDecimal(500.00m), "Outra conta", SystemCategories.FoodId),
+            DirectExpense.Create(Guid.NewGuid(), AccountId, new DateOnly(2026, 11, 10), Money.FromDecimal(80.00m), "Uber", SystemCategories.TransportId),
+        ];
+
+        FixedExpense[] fixedExpenses =
+        [
+            FixedExpense.Create(Guid.NewGuid(), AccountId, YearMonth.Of(2026, 11), null, Money.FromDecimal(200.00m), "Internet", SystemCategories.ServicesId),
+            FixedExpense.Create(Guid.NewGuid(), AccountId, YearMonth.Of(2026, 11), YearMonth.Of(2026, 11), Money.FromDecimal(150.00m), "Vale-refeição", SystemCategories.FoodId),
+            FixedExpense.Create(Guid.NewGuid(), AccountId, YearMonth.Of(2026, 10), YearMonth.Of(2026, 10), Money.FromDecimal(300.00m), "Plano encerrado", SystemCategories.HealthId),
+            FixedExpense.Create(Guid.NewGuid(), otherAccountId, YearMonth.Of(2026, 11), null, Money.FromDecimal(400.00m), "Outra conta", SystemCategories.ServicesId),
+        ];
+
+        // Rule 2/14:
+        // - Sep 10 2x 150 -> inst 1 due Oct 14 (< TrackingStartDate, excluded), inst 2 due Nov 14 (150 included)
+        // - Oct 10 2x 200 (Others) -> inst 1 due Nov 14 (200 included), inst 2 due Dec 14 (other month)
+        // - Oct 15 1x 90 (Own) -> inst 1 due Nov 14 (90 included)
+        CreditCardPurchase[] purchases =
+        [
+            CreditCardPurchase.Create(
+                Guid.NewGuid(), AccountId, CardId, new DateOnly(2026, 9, 10), Money.FromDecimal(300.00m), 2, 1, Rule,
+                SystemPurchaseConditions.OwnId, "Supermercado Parcelado", SystemCategories.FoodId),
+            CreditCardPurchase.Create(
+                Guid.NewGuid(), AccountId, CardId, new DateOnly(2026, 10, 10), Money.FromDecimal(400.00m), 2, 1, Rule,
+                SystemPurchaseConditions.OthersId, "Presente Terceiros", SystemCategories.ShoppingId),
+            CreditCardPurchase.Create(
+                Guid.NewGuid(), AccountId, CardId, new DateOnly(2026, 10, 15), Money.FromDecimal(90.00m), 1, 1, Rule,
+                SystemPurchaseConditions.OwnId, "Livro", SystemCategories.ShoppingId),
+        ];
+
+        // 1. All conditions in Nov 2026
+        var spentAll = MonthlyCategorySpendingCalculator.CalculateSpentByCategory(
+            account, YearMonth.Of(2026, 11), directExpenses, fixedExpenses, purchases);
+        var calcAll = MonthlyCategorySpendingCalculator.Calculate(
+            account, YearMonth.Of(2026, 11), [foodBudget], directExpenses, fixedExpenses, purchases);
+
+        Assert.Equal(4, spentAll.Count);
+        Assert.Equal(Money.FromDecimal(420.50m), spentAll[SystemCategories.FoodId]);
+        Assert.Equal(Money.FromDecimal(290.00m), spentAll[SystemCategories.ShoppingId]);
+        Assert.Equal(Money.FromDecimal(200.00m), spentAll[SystemCategories.ServicesId]);
+        Assert.Equal(Money.FromDecimal(80.00m), spentAll[SystemCategories.TransportId]);
+        Assert.False(spentAll.ContainsKey(SystemCategories.HealthId));
+
+        Assert.Equal(calcAll.Items.Count, spentAll.Count);
+        foreach (var item in calcAll.Items)
+        {
+            Assert.Equal(item.AmountSpent, spentAll[item.CategoryId]);
+        }
+
+        Assert.Equal(Money.Sum(spentAll.Values), calcAll.TotalSpent);
+
+        // 2. Filtered by Own condition: Others card purchase (200) excluded identically in both methods
+        var spentOwn = MonthlyCategorySpendingCalculator.CalculateSpentByCategory(
+            account, YearMonth.Of(2026, 11), directExpenses, fixedExpenses, purchases, SystemPurchaseConditions.OwnId);
+        var calcOwn = MonthlyCategorySpendingCalculator.Calculate(
+            account, YearMonth.Of(2026, 11), [foodBudget], directExpenses, fixedExpenses, purchases, SystemPurchaseConditions.OwnId);
+
+        Assert.Equal(Money.FromDecimal(90.00m), spentOwn[SystemCategories.ShoppingId]);
+        Assert.Equal(calcOwn.Items.Count, spentOwn.Count);
+        foreach (var item in calcOwn.Items)
+        {
+            Assert.Equal(item.AmountSpent, spentOwn[item.CategoryId]);
+        }
+
+        // 3. Before TrackingStartPeriod (2026-10) -> empty dictionary and empty Calculate result
+        var preStartSpent = MonthlyCategorySpendingCalculator.CalculateSpentByCategory(
+            account, YearMonth.Of(2026, 10), directExpenses, fixedExpenses, purchases);
+        var preStartCalc = MonthlyCategorySpendingCalculator.Calculate(
+            account, YearMonth.Of(2026, 10), [foodBudget], directExpenses, fixedExpenses, purchases);
+
+        Assert.Empty(preStartSpent);
+        Assert.Equal(Money.Zero, preStartCalc.TotalSpent);
+        Assert.Empty(preStartCalc.Items);
+    }
+
     private static Account CreateAccount(decimal initialBalance, DateOnly initialDate) =>
         Account.Create(AccountId, OwnerId, "Conta Principal", Money.FromDecimal(initialBalance), TestTime.UtcOn(initialDate));
 }

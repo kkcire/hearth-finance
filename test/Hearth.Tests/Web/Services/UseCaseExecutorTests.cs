@@ -107,6 +107,25 @@ public sealed class UseCaseExecutorTests : WebTestBase
         Assert.Contains(expectedPtBrFragment, result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("A budget already exists for this category.", "Já existe um orçamento cadastrado para esta categoria.")]
+    [InlineData("The budget limit must be greater than zero.", "O teto do orçamento deve ser maior que zero.")]
+    public async Task ExecuteAsync_TranslatesCategoryBudgetDomainMessagesToPtBr(
+        string englishMessage,
+        string expectedPtBrMessage)
+    {
+        Services.AddScoped<ThrowingHandler>();
+
+        var result = await Executor.ExecuteAsync<ThrowingHandler>(
+            (handler, _) => handler.ThrowCustomDomainAsync(englishMessage));
+
+        Assert.False(result.IsSuccess);
+        Assert.True(result.IsBusinessError);
+        Assert.Equal(expectedPtBrMessage, result.ErrorMessage);
+        Assert.Contains(Snackbar.ShownSnackbars, item =>
+            item.Severity == Severity.Warning && item.Message == expectedPtBrMessage);
+    }
+
     [Fact]
     public async Task ExecuteAsync_WhenUnexpectedExceptionThrown_ReturnsGenericFailureWithoutCrashing()
     {

@@ -34,7 +34,7 @@ public class DeleteCategoryBudgetHandlerTests
     public async Task ExecuteAsync_ExistingBudget_DeletesAndSaves()
     {
         var budget = CategoryBudget.Create(
-            Guid.NewGuid(), _accountId, Guid.NewGuid(), YearMonth.Of(2026, 1), null, Money.FromDecimal(160.00m));
+            Guid.NewGuid(), _accountId, Guid.NewGuid(), Money.FromDecimal(160.00m));
         await _budgets.AddAsync(budget);
 
         await _handler.ExecuteAsync(new DeleteCategoryBudgetCommand(budget.Id));
@@ -55,6 +55,12 @@ public class DeleteCategoryBudgetHandlerTests
         Assert.Equal(nameof(CategoryBudget), exception.ResourceName);
         Assert.Equal(unknownId, exception.ResourceId);
         Assert.Equal(0, _unitOfWork.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NullCommand_ThrowsArgumentNullException()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(() => _handler.ExecuteAsync(null!));
     }
 
     [Fact]

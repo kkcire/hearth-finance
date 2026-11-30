@@ -53,7 +53,6 @@ public sealed class PostgresFixture : IAsyncLifetime
                 fixed_expense_payments,
                 fixed_expense_amount_changes,
                 fixed_expenses,
-                category_budget_amount_changes,
                 category_budgets,
                 credit_card_purchases,
                 credit_cards,

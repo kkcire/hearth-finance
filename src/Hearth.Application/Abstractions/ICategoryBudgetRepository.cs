@@ -12,7 +12,12 @@ public interface ICategoryBudgetRepository
         Guid accountId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<CategoryBudget>> GetByAccountAndCategoryAsync(
+    Task<CategoryBudget?> GetByAccountAndCategoryAsync(
+        Guid accountId,
+        Guid categoryId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> ExistsByAccountAndCategoryAsync(
         Guid accountId,
         Guid categoryId,
         CancellationToken cancellationToken = default);

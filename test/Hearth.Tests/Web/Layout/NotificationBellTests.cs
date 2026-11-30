@@ -48,7 +48,7 @@ public sealed class NotificationBellTests : WebTestBase
 
         // 2. Warning: budget at 90%
         await CategoryBudgets.AddAsync(CategoryBudget.Create(
-            Guid.NewGuid(), accountId, SystemCategories.FoodId, YearMonth.Of(2026, 11), null, Money.FromDecimal(1000m)));
+            Guid.NewGuid(), accountId, SystemCategories.FoodId, Money.FromDecimal(1000m)));
         await DirectExpenses.AddAsync(DirectExpense.Create(
             Guid.NewGuid(), accountId, new DateOnly(2026, 11, 4), Money.FromDecimal(900m), "Mercado", SystemCategories.FoodId));
 

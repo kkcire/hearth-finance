@@ -39,7 +39,7 @@ public sealed class DashboardPageTests : WebTestBase
 
         // Budget on Food = 200 (exceeded by 300 => 150%)
         await Executor.ExecuteAsync<CreateCategoryBudgetHandler, Guid>(
-            (h, ct) => h.ExecuteAsync(new CreateCategoryBudgetCommand(accountId, SystemCategories.FoodId, 2026, 11, null, null, 200m), ct),
+            (h, ct) => h.ExecuteAsync(new CreateCategoryBudgetCommand(accountId, SystemCategories.FoodId, 200m), ct),
             showErrorSnackbar: false);
 
         // Card purchase on Nov 10 (3x 100 = 300, due Dec 14, Jan 14, Feb 14)

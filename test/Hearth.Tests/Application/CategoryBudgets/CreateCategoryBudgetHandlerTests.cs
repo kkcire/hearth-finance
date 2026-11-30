@@ -49,57 +49,80 @@ public class CreateCategoryBudgetHandlerTests
         var (account, category) = await SeedAsync();
 
         var id = await _handler.ExecuteAsync(new CreateCategoryBudgetCommand(
-            account.Id, category.Id, 2026, 10, 2027, 6, 160.00m));
+            account.Id, category.Id, 160.00m));
 
         var saved = await _budgets.GetByIdAsync(id);
         Assert.NotNull(saved);
         Assert.Equal(account.Id, saved.AccountId);
         Assert.Equal(category.Id, saved.CategoryId);
-        Assert.Equal(YearMonth.Of(2026, 10), saved.StartMonth);
-        Assert.Equal(YearMonth.Of(2027, 6), saved.EndMonth);
-        Assert.Equal(Money.FromDecimal(160.00m), saved.AmountIn(YearMonth.Of(2026, 10)));
+        Assert.Equal(Money.FromDecimal(160.00m), saved.LimitAmount);
         Assert.Equal(1, _unitOfWork.SaveChangesCount);
     }
 
     [Fact]
-    public async Task ExecuteAsync_DisjointPeriodsForSameCategory_AreAllowed()
+    public async Task ExecuteAsync_DuplicateAccountAndCategory_ThrowsDomainExceptionAndDoesNotSave()
     {
         var (account, category) = await SeedAsync();
 
         await _handler.ExecuteAsync(new CreateCategoryBudgetCommand(
-            account.Id, category.Id, 2026, 10, 2026, 12, 160.00m));
+            account.Id, category.Id, 160.00m));
 
-        var secondId = await _handler.ExecuteAsync(new CreateCategoryBudgetCommand(
-            account.Id, category.Id, 2027, 2, null, null, 200.00m));
+        var exception = await Assert.ThrowsAsync<DomainException>(() => _handler.ExecuteAsync(
+            new CreateCategoryBudgetCommand(account.Id, category.Id, 200.00m)));
 
-        Assert.NotNull(await _budgets.GetByIdAsync(secondId));
-        Assert.Equal(2, _budgets.Budgets.Count);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_OverlappingPeriodForSameCategory_ThrowsDomainException()
-    {
-        var (account, category) = await SeedAsync();
-
-        await _handler.ExecuteAsync(new CreateCategoryBudgetCommand(
-            account.Id, category.Id, 2026, 10, 2026, 12, 160.00m));
-
-        await Assert.ThrowsAsync<DomainException>(() => _handler.ExecuteAsync(
-            new CreateCategoryBudgetCommand(account.Id, category.Id, 2026, 12, null, null, 200.00m)));
-
+        Assert.Equal("A budget already exists for this category.", exception.Message);
         Assert.Single(_budgets.Budgets);
         Assert.Equal(1, _unitOfWork.SaveChangesCount);
     }
 
     [Fact]
-    public async Task ExecuteAsync_StartMonthBeforeInitialBalanceMonth_ThrowsDomainException()
+    public async Task ExecuteAsync_SameCategoryOnDifferentAccount_IsAllowed()
+    {
+        var (account, category) = await SeedAsync();
+        var secondAccount = Account.Create(
+            Guid.NewGuid(),
+            FakeCurrentUser.DefaultUserId,
+            "Segunda Conta",
+            Money.Zero,
+            TestTime.UtcOn(InitialDate));
+        await _accounts.AddAsync(secondAccount);
+
+        var firstId = await _handler.ExecuteAsync(new CreateCategoryBudgetCommand(
+            account.Id, category.Id, 160.00m));
+        var secondId = await _handler.ExecuteAsync(new CreateCategoryBudgetCommand(
+            secondAccount.Id, category.Id, 300.00m));
+
+        Assert.NotEqual(firstId, secondId);
+        Assert.NotNull(await _budgets.GetByIdAsync(firstId));
+        Assert.NotNull(await _budgets.GetByIdAsync(secondId));
+        Assert.Equal(2, _budgets.Budgets.Count);
+        Assert.Equal(2, _unitOfWork.SaveChangesCount);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public async Task ExecuteAsync_NonPositiveLimit_ThrowsArgumentOutOfRangeAndDoesNotSave(double rawLimit)
     {
         var (account, category) = await SeedAsync();
 
-        await Assert.ThrowsAsync<DomainException>(() => _handler.ExecuteAsync(
-            new CreateCategoryBudgetCommand(account.Id, category.Id, 2026, 9, null, null, 160.00m)));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _handler.ExecuteAsync(
+            new CreateCategoryBudgetCommand(account.Id, category.Id, (decimal)rawLimit)));
 
         Assert.Empty(_budgets.Budgets);
+        Assert.Equal(0, _unitOfWork.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LimitWithMoreThanTwoDecimalPlaces_ThrowsArgumentExceptionAndDoesNotSave()
+    {
+        var (account, category) = await SeedAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _handler.ExecuteAsync(
+            new CreateCategoryBudgetCommand(account.Id, category.Id, 160.005m)));
+
+        Assert.Empty(_budgets.Budgets);
+        Assert.Equal(0, _unitOfWork.SaveChangesCount);
     }
 
     [Fact]
@@ -109,9 +132,10 @@ public class CreateCategoryBudgetHandlerTests
         category.Archive();
 
         await Assert.ThrowsAsync<DomainException>(() => _handler.ExecuteAsync(
-            new CreateCategoryBudgetCommand(account.Id, category.Id, 2026, 10, null, null, 160.00m)));
+            new CreateCategoryBudgetCommand(account.Id, category.Id, 160.00m)));
 
         Assert.Empty(_budgets.Budgets);
+        Assert.Equal(0, _unitOfWork.SaveChangesCount);
     }
 
     [Fact]
@@ -120,10 +144,17 @@ public class CreateCategoryBudgetHandlerTests
         var unknownId = Guid.NewGuid();
 
         var exception = await Assert.ThrowsAsync<NotFoundException>(() => _handler.ExecuteAsync(
-            new CreateCategoryBudgetCommand(unknownId, Guid.NewGuid(), 2026, 10, null, null, 160.00m)));
+            new CreateCategoryBudgetCommand(unknownId, Guid.NewGuid(), 160.00m)));
 
         Assert.Equal(nameof(Account), exception.ResourceName);
         Assert.Equal(unknownId, exception.ResourceId);
+        Assert.Equal(0, _unitOfWork.SaveChangesCount);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NullCommand_ThrowsArgumentNullException()
+    {
+        await Assert.ThrowsAsync<ArgumentNullException>(() => _handler.ExecuteAsync(null!));
     }
 
     [Fact]

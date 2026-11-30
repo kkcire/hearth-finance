@@ -5425,3 +5425,271 @@ html, body {
     font-size: 0.75rem;
     color: #94949D;
 }
+
+/* Category Budgets (/orcamentos) — Dark-Noir Unified Panel with State Differentiation */
+.hearth-budget-list {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    border-radius: var(--hearth-radius-xl);
+    background-color: var(--hearth-surface-1);
+    border: 1px solid var(--hearth-border-subtle);
+    overflow: hidden;
+}
+
+.hearth-budget-row {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    width: 100%;
+    padding: 22px 24px;
+    background-color: transparent;
+    transition: background-color var(--hearth-duration-fast) var(--hearth-ease-out);
+}
+
+.hearth-budget-row + .hearth-budget-row {
+    border-top: 1px solid var(--hearth-border-hairline);
+}
+
+.hearth-budget-row:hover {
+    background-color: rgba(255, 255, 255, 0.02);
+}
+
+.hearth-budget-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background-color: #26313A;
+    border: 1px solid rgba(138, 160, 178, 0.14);
+    color: #8BA3B5;
+    flex-shrink: 0;
+}
+
+.hearth-budget-icon.is-exceeded {
+    background-color: #3C1C20;
+    border-color: rgba(240, 82, 82, 0.24);
+    color: #F05252;
+}
+
+.hearth-budget-icon--sm {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+}
+
+.hearth-budget-icon-glyph.mud-icon-root {
+    font-size: 1.4rem;
+    color: currentColor;
+}
+
+.hearth-budget-icon--sm .hearth-budget-icon-glyph.mud-icon-root {
+    font-size: 1.15rem;
+}
+
+.hearth-budget-content {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1 1 0%;
+    min-width: 0;
+    width: 100%;
+}
+
+.hearth-budget-name {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--hearth-ink-primary);
+    letter-spacing: -0.015em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.hearth-budget-spent {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.35;
+    color: #B4B8C2;
+    text-align: left;
+}
+
+.hearth-budget-spent-amount {
+    color: #B4B8C2;
+}
+
+.hearth-budget-spent-amount .hearth-money {
+    font-weight: 500;
+    color: #C7CBD4;
+}
+
+.hearth-budget-excess {
+    font-weight: 600;
+    color: #F05252;
+}
+
+.hearth-budget-excess .hearth-money {
+    font-weight: 600;
+    color: inherit;
+}
+
+.hearth-budget-track {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 8px;
+    margin-top: 2px;
+    border-radius: var(--hearth-radius-pill);
+    background-color: #26313A;
+    overflow: hidden;
+}
+
+.hearth-budget-track.is-exceeded {
+    background-color: rgba(240, 82, 82, 0.22);
+}
+
+.hearth-budget-fill {
+    height: 100%;
+    border-radius: var(--hearth-radius-pill);
+    background-color: #849EB0;
+    transition:
+        width 260ms var(--hearth-ease-out),
+        background-color var(--hearth-duration-fast) var(--hearth-ease-out);
+}
+
+.hearth-budget-fill.is-exceeded {
+    background-color: #EF4F4F;
+}
+
+.hearth-budget-trailing {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-left: auto;
+    padding-left: 16px;
+    flex: 0 0 auto;
+}
+
+.hearth-budget-limit {
+    min-width: 108px;
+    text-align: right;
+    white-space: nowrap;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--hearth-ink-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.hearth-budget-actions {
+    opacity: 0.65;
+    transition: opacity var(--hearth-duration-fast) var(--hearth-ease-out);
+}
+
+.hearth-budget-row:hover .hearth-budget-actions,
+.hearth-budget-row:focus-within .hearth-budget-actions {
+    opacity: 1;
+}
+
+.hearth-budget-confirm-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.hearth-budget-edit-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+@media (hover: none) {
+    .hearth-budget-actions {
+        opacity: 0.9;
+    }
+}
+
+@media (max-width: 720px) {
+    .hearth-budget-row {
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr);
+        grid-template-areas:
+            "icon content"
+            "trailing trailing";
+        align-items: center;
+        gap: 12px 14px;
+        padding: 18px 18px;
+    }
+
+    .hearth-budget-icon {
+        grid-area: icon;
+        width: 44px;
+        height: 44px;
+    }
+
+    .hearth-budget-content {
+        grid-area: content;
+    }
+
+    .hearth-budget-trailing {
+        grid-area: trailing;
+        margin-left: 0;
+        padding-left: 58px;
+        justify-content: space-between;
+        gap: 10px;
+    }
+
+    .hearth-budget-limit {
+        min-width: 0;
+        text-align: left;
+        font-size: 1rem;
+    }
+
+    .hearth-budget-actions {
+        opacity: 0.9;
+    }
+}
+
+@media (max-width: 599px) {
+    .hearth-budget-row {
+        grid-template-columns: 40px minmax(0, 1fr);
+        padding: 16px 14px;
+        gap: 10px 12px;
+    }
+
+    .hearth-budget-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+    }
+
+    .hearth-budget-icon-glyph.mud-icon-root {
+        font-size: 1.2rem;
+    }
+
+    .hearth-budget-trailing {
+        padding-left: 52px;
+    }
+
+    .hearth-budget-confirm-actions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hearth-budget-row,
+    .hearth-budget-fill,
+    .hearth-budget-actions {
+        transition: none;
+    }
+}

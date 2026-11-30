@@ -15,11 +15,10 @@ using Hearth.Application.Categories.DeleteCategory;
 using Hearth.Application.Categories.ListCategories;
 using Hearth.Application.Categories.RenameCategory;
 using Hearth.Application.Categories.RestoreCategory;
-using Hearth.Application.CategoryBudgets.ChangeCategoryBudgetAmount;
 using Hearth.Application.CategoryBudgets.CreateCategoryBudget;
 using Hearth.Application.CategoryBudgets.DeleteCategoryBudget;
-using Hearth.Application.CategoryBudgets.EndCategoryBudget;
 using Hearth.Application.CategoryBudgets.ListCategoryBudgets;
+using Hearth.Application.CategoryBudgets.UpdateCategoryBudget;
 using Hearth.Application.CreditCardPurchases.DeleteCreditCardPurchase;
 using Hearth.Application.CreditCardPurchases.ListCreditCardPurchases;
 using Hearth.Application.CreditCardPurchases.RegisterCreditCardPurchase;
@@ -94,8 +93,7 @@ public static class DependencyInjection
 
         // Category budgets
         services.AddScoped<CreateCategoryBudgetHandler>();
-        services.AddScoped<ChangeCategoryBudgetAmountHandler>();
-        services.AddScoped<EndCategoryBudgetHandler>();
+        services.AddScoped<UpdateCategoryBudgetHandler>();
         services.AddScoped<DeleteCategoryBudgetHandler>();
         services.AddScoped<ListCategoryBudgetsHandler>();
 

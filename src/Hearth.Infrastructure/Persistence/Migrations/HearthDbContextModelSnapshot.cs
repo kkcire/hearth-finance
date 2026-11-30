@@ -214,13 +214,10 @@ namespace Hearth.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("category_id");
 
-                    b.Property<int?>("EndMonth")
-                        .HasColumnType("integer")
-                        .HasColumnName("end_month");
-
-                    b.Property<int>("StartMonth")
-                        .HasColumnType("integer")
-                        .HasColumnName("start_month");
+                    b.Property<decimal>("LimitAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("limit_amount");
 
                     b.HasKey("Id")
                         .HasName("pk_category_budgets");
@@ -229,7 +226,8 @@ namespace Hearth.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_category_budgets_category_id");
 
                     b.HasIndex("AccountId", "CategoryId")
-                        .HasDatabaseName("ix_category_budgets_account_id_category_id");
+                        .IsUnique()
+                        .HasDatabaseName("ux_category_budgets_account_id_category_id");
 
                     b.ToTable("category_budgets", (string)null);
                 });
@@ -644,33 +642,6 @@ namespace Hearth.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_category_budgets_categories_category_id");
-
-                    b.OwnsMany("Hearth.Domain.ValueObjects.AmountChange", "_amountHistory", b1 =>
-                        {
-                            b1.Property<Guid>("category_budget_id")
-                                .HasColumnType("uuid")
-                                .HasColumnName("category_budget_id");
-
-                            b1.Property<int>("EffectiveFrom")
-                                .HasColumnType("integer")
-                                .HasColumnName("effective_from");
-
-                            b1.Property<decimal>("Amount")
-                                .HasPrecision(18, 2)
-                                .HasColumnType("numeric(18,2)")
-                                .HasColumnName("amount");
-
-                            b1.HasKey("category_budget_id", "EffectiveFrom")
-                                .HasName("pk_category_budget_amount_changes");
-
-                            b1.ToTable("category_budget_amount_changes", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("category_budget_id")
-                                .HasConstraintName("fk_category_budget_amount_changes_category_budgets_category_budget_id");
-                        });
-
-                    b.Navigation("_amountHistory");
                 });
 
             modelBuilder.Entity("Hearth.Domain.Entities.CreditCard", b =>
